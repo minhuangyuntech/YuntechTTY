@@ -3,7 +3,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { safeStorage } from 'electron'
 import { DEFAULT_SETTINGS } from '@shared/agents'
-import type { Profile, ProfileInput, Settings } from '@shared/types'
+import type { AiKeyProvider, Profile, ProfileInput, Settings } from '@shared/types'
 import type { KnownHostEntry, KnownHostsStore } from './core/connection'
 import type { ResolvedProfile } from './core/manager'
 
@@ -11,6 +11,13 @@ interface ProfileRecord extends Omit<Profile, 'hasPassword' | 'hasPassphrase' | 
   passwordEnc?: string
   passphraseEnc?: string
   sudoPasswordEnc?: string
+}
+
+/** 未在介面儲存金鑰時，改讀這些環境變數 */
+const AI_KEY_ENV: Record<AiKeyProvider, string> = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  openrouter: 'OPENROUTER_API_KEY',
+  openai: 'OPENAI_API_KEY'
 }
 
 function readJson<T>(file: string, fallback: T): T {
@@ -44,7 +51,30 @@ export class Store implements KnownHostsStore {
     const saved = readJson<Partial<Settings>>(this.file('settings.json'), {})
     this.settings = { ...DEFAULT_SETTINGS, ...saved, ai: { ...DEFAULT_SETTINGS.ai, ...(saved.ai ?? {}) } }
     this.aiKeys = readJson<Record<string, string>>(this.file('secrets.json'), {})
+    this.migrateOpenRouter()
     this.known = readJson<Record<string, KnownHostEntry>>(this.file('known_hosts.json'), {})
+  }
+
+  /** 舊版以「OpenAI 相容 + OpenRouter 網址」設定的使用者，改用獨立的 OpenRouter 服務 */
+  private migrateOpenRouter(): void {
+    const ai = this.settings.ai
+    if (ai.provider !== 'openai' || !/openrouter\.ai/i.test(ai.openaiBaseUrl)) return
+    this.settings = {
+      ...this.settings,
+      ai: {
+        ...ai,
+        provider: 'openrouter',
+        openrouterModel: ai.openrouterModel || ai.openaiModel,
+        openaiBaseUrl: 'https://api.openai.com/v1',
+        openaiModel: ''
+      }
+    }
+    if (this.aiKeys.openai && !this.aiKeys.openrouter) {
+      this.aiKeys.openrouter = this.aiKeys.openai
+      delete this.aiKeys.openai
+      writeJson(this.file('secrets.json'), this.aiKeys)
+    }
+    writeJson(this.file('settings.json'), this.settings)
   }
 
   private file(name: string): string {
@@ -98,15 +128,15 @@ export class Store implements KnownHostsStore {
 
   // ---------- AI API keys ----------
   /** 取得 API Key：介面設定（加密）優先，其次是環境變數 */
-  getAiKey(provider: 'anthropic' | 'openai'): { key?: string; source: 'saved' | 'env' | 'none' } {
+  getAiKey(provider: AiKeyProvider): { key?: string; source: 'saved' | 'env' | 'none' } {
     const saved = this.dec(this.aiKeys[provider]) ?? this.aiKeysMem[provider]
     if (saved) return { key: saved, source: 'saved' }
-    const env = provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY
+    const env = process.env[AI_KEY_ENV[provider]]
     if (env) return { key: env, source: 'env' }
     return { source: 'none' }
   }
 
-  setAiKey(provider: 'anthropic' | 'openai', key: string | null): void {
+  setAiKey(provider: AiKeyProvider, key: string | null): void {
     delete this.aiKeys[provider]
     delete this.aiKeysMem[provider]
     if (key) {

@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
-import type { AiRunRequest, PortForwardSpec, ProfileInput, PromptKind, Settings, TermOpenOptions, TranscriptCursor } from '@shared/types'
+import type { AiKeyProvider, AiProbeOverride, AiRunRequest, PortForwardSpec, ProfileInput, PromptKind, Settings, TermOpenOptions, TranscriptCursor } from '@shared/types'
 import type { AiService } from './ai-service'
 import { decodeText, encodeText } from './core/encoding'
 import { toYtError, YtError } from './core/errors'
@@ -200,7 +200,9 @@ export function registerIpc(deps: {
 
   // ---------- AI 翻譯與摘要 ----------
   handle('ai:keyStatus', () => ai.keyStatus())
-  handle('ai:setKey', (provider: 'anthropic' | 'openai', key: string | null) => ai.setKey(provider, key))
+  handle('ai:setKey', (provider: AiKeyProvider, key: string | null) => ai.setKey(provider, key))
+  handle('ai:listModels', (provider: AiKeyProvider, o?: AiProbeOverride) => ai.listModels(provider, o))
+  handle('ai:testConnection', (provider: AiKeyProvider, o?: AiProbeOverride) => ai.testConnection(provider, o))
   handle('ai:run', (reqId: string, req: AiRunRequest) => ai.run(reqId, req))
   handle('ai:cancel', (reqId: string) => ai.cancel(reqId))
   handle(

@@ -1,11 +1,11 @@
-import type { AiProvider, AiTask } from '@shared/types'
+import type { AiModelInfo, AiProvider, AiTask } from '@shared/types'
 import { YtError } from './errors'
 export { mostlyChinese } from '@shared/text'
 
 /** 精簡的 fetch 介面：Electron 主程序用 net.fetch（會套用系統 Proxy），測試時用 Node fetch */
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }
+  init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }
 ) => Promise<{ ok: boolean; status: number; body: ReadableStream<Uint8Array> | null; text(): Promise<string> }>
 
 export interface AiCallConfig {
@@ -27,6 +27,25 @@ export interface AiCallOptions {
 
 export const DEFAULT_ANTHROPIC_BASE = 'https://api.anthropic.com'
 export const DEFAULT_OPENAI_BASE = 'https://api.openai.com/v1'
+export const DEFAULT_OPENROUTER_BASE = 'https://openrouter.ai/api/v1'
+
+/** OpenRouter 建議的應用程式識別標頭（用於其排行與用量統計，非必要） */
+export const OPENROUTER_HEADERS: Record<string, string> = {
+  'HTTP-Referer': 'https://github.com/minhuangyuntech/YuntechTTY',
+  'X-OpenRouter-Title': 'YuntechTTY',
+  'X-Title': 'YuntechTTY'
+}
+
+const PROVIDER_LABEL: Record<AiProvider, string> = {
+  anthropic: 'Anthropic',
+  openrouter: 'OpenRouter',
+  openai: 'API',
+  'remote-cli': '遠端代理'
+}
+
+function isLocal(url: string): boolean {
+  return /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(url)
+}
 
 const TRANSLATE_SYSTEM = [
   '你是專業的軟體技術翻譯。請把使用者提供的文字（通常是 AI 程式碼代理的回覆或終端機輸出）翻譯成台灣慣用的繁體中文。',
@@ -175,12 +194,13 @@ function joinUrl(base: string, p: string): string {
 }
 
 async function callAnthropic(cfg: AiCallConfig, system: string, user: string, maxTokens: number, o: AiCallOptions): Promise<string> {
-  if (!cfg.apiKey) throw new YtError('AI_NOKEY', '尚未設定 Anthropic API Key（設定 → AI 翻譯與摘要）')
-  const res = await o.fetch(joinUrl(cfg.baseUrl || DEFAULT_ANTHROPIC_BASE, '/v1/messages'), {
+  requireKey(cfg)
+  if (!cfg.model) throw new YtError('AI_MODEL', '請先在設定中選擇模型（可按「載入可用模型」）')
+  const res = await o.fetch(joinUrl(baseOf(cfg), '/v1/messages'), {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      'x-api-key': cfg.apiKey,
+      'x-api-key': cfg.apiKey!,
       'anthropic-version': '2023-06-01'
     },
     body: JSON.stringify({
@@ -209,16 +229,33 @@ async function callAnthropic(cfg: AiCallConfig, system: string, user: string, ma
   return out
 }
 
-async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: AiCallOptions): Promise<string> {
+/** OpenAI 相容 API 的請求標頭（OpenRouter 另加識別標頭） */
+function openAiHeaders(cfg: AiCallConfig): Record<string, string> {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`
-  const base = cfg.baseUrl || DEFAULT_OPENAI_BASE
-  if (!cfg.apiKey && !/localhost|127\.0\.0\.1|\[::1\]/.test(base))
-    throw new YtError('AI_NOKEY', '尚未設定 API Key（設定 → AI 翻譯與摘要）')
-  if (!cfg.model) throw new YtError('AI_MODEL', '請先在設定中填寫模型名稱')
-  const res = await o.fetch(joinUrl(base, '/chat/completions'), {
+  if (cfg.provider === 'openrouter') Object.assign(headers, OPENROUTER_HEADERS)
+  return headers
+}
+
+function baseOf(cfg: AiCallConfig): string {
+  if (cfg.provider === 'anthropic') return cfg.baseUrl || DEFAULT_ANTHROPIC_BASE
+  if (cfg.provider === 'openrouter') return cfg.baseUrl || DEFAULT_OPENROUTER_BASE
+  return cfg.baseUrl || DEFAULT_OPENAI_BASE
+}
+
+function requireKey(cfg: AiCallConfig): void {
+  if (cfg.apiKey) return
+  if (cfg.provider === 'openai' && isLocal(baseOf(cfg))) return
+  const name = cfg.provider === 'anthropic' ? 'Anthropic ' : cfg.provider === 'openrouter' ? 'OpenRouter ' : ''
+  throw new YtError('AI_NOKEY', `尚未設定 ${name}API Key（設定 → AI 翻譯與摘要）`)
+}
+
+async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: AiCallOptions): Promise<string> {
+  requireKey(cfg)
+  if (!cfg.model) throw new YtError('AI_MODEL', '請先在設定中選擇模型（可按「載入可用模型」）')
+  const res = await o.fetch(joinUrl(baseOf(cfg), '/chat/completions'), {
     method: 'POST',
-    headers,
+    headers: openAiHeaders(cfg),
     body: JSON.stringify({
       model: cfg.model,
       stream: true,
@@ -229,7 +266,7 @@ async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: Ai
     }),
     signal: o.signal
   })
-  if (!res.ok || !res.body) throw apiError(res.status, await res.text().catch(() => ''), 'API')
+  if (!res.ok || !res.body) throw apiError(res.status, await res.text().catch(() => ''), PROVIDER_LABEL[cfg.provider])
   let out = ''
   for await (const ev of sseEvents(res.body)) {
     if (ev.data === '[DONE]') break
@@ -255,8 +292,138 @@ export async function runAiTask(cfg: AiCallConfig, task: AiTask, text: string, o
   const input = clampInput(task, text)
   const maxTokens = MAX_OUTPUT_TOKENS[task]
   if (cfg.provider === 'anthropic') return callAnthropic(cfg, system, input, maxTokens, o)
-  if (cfg.provider === 'openai') return callOpenAi(cfg, system, input, o)
+  if (cfg.provider === 'openai' || cfg.provider === 'openrouter') return callOpenAi(cfg, system, input, o)
   if (!o.runRemote) throw new YtError('AI_ERROR', '遠端代理模式需要先連線')
   const instruction = `${system}\n\n要處理的內容由標準輸入提供。`
   return o.runRemote(cfg.remoteCommand || 'claude -p', instruction, input, (s) => o.onDelta?.(s), o.signal)
+}
+
+// ---------------------------------------------------------------------------
+// 模型清單與連線測試（不呼叫模型，不消耗 tokens）
+// ---------------------------------------------------------------------------
+
+/** OpenAI 等服務的 /models 會列出嵌入、語音、繪圖等無法對話的模型，載入清單時排除 */
+const NON_CHAT = /(^|[-/_.:])(embed|embedding|text-embedding|tts|whisper|dall-e|davinci|babbage|moderation|transcribe|imagen|veo|sora|gpt-image|realtime|audio|rerank)([-/_.:]|\d|$)/i
+
+export function isChatModel(id: string): boolean {
+  return !NON_CHAT.test(id)
+}
+
+/** 每 token 美元（字串）→ 每百萬 tokens 美元；變動價格（負值）或無法解析時回傳 undefined */
+export function perMillion(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  if (!Number.isFinite(n) || n < 0) return undefined
+  return Math.round(n * 1e6 * 10000) / 10000
+}
+
+async function getJson(cfg: AiCallConfig, url: string, headers: Record<string, string>, o: { fetch: FetchLike; signal?: AbortSignal }): Promise<unknown> {
+  let res: Awaited<ReturnType<FetchLike>>
+  try {
+    res = await o.fetch(url, { method: 'GET', headers, signal: o.signal })
+  } catch (e) {
+    if (o.signal?.aborted) throw new YtError('AI_TIMEOUT', `${PROVIDER_LABEL[cfg.provider]} 沒有回應（逾時）`)
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause
+    throw new YtError('AI_NET', `無法連線到 ${new URL(url).host}：${cause?.code ?? cause?.message ?? (e as Error).message}`)
+  }
+  const raw = await res.text().catch(() => '')
+  if (!res.ok) throw apiError(res.status, raw, PROVIDER_LABEL[cfg.provider])
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new YtError('AI_ERROR', `${PROVIDER_LABEL[cfg.provider]} 回應的不是 JSON，請確認 Base URL 是否正確：${raw.slice(0, 120)}`)
+  }
+}
+
+interface RawModel {
+  id?: string
+  name?: string
+  display_name?: string
+  context_length?: number
+  pricing?: { prompt?: string; completion?: string }
+}
+
+/** 取得可用模型清單：Anthropic /v1/models、OpenRouter /models、OpenAI 相容 /models */
+export async function listModels(cfg: AiCallConfig, o: { fetch: FetchLike; signal?: AbortSignal }): Promise<AiModelInfo[]> {
+  if (cfg.provider === 'remote-cli') return []
+  const base = baseOf(cfg)
+  if (cfg.provider === 'anthropic') {
+    requireKey(cfg)
+    const out: AiModelInfo[] = []
+    let after = ''
+    for (let page = 0; page < 10; page++) {
+      const j = (await getJson(cfg, joinUrl(base, `/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}`), {
+        'x-api-key': cfg.apiKey!,
+        'anthropic-version': '2023-06-01'
+      }, o)) as { data?: RawModel[]; has_more?: boolean; last_id?: string }
+      for (const m of j.data ?? []) if (m.id) out.push({ id: m.id, name: m.display_name })
+      if (!j.has_more || !j.last_id) break
+      after = j.last_id
+    }
+    // API 依發布時間由新到舊排列，保留原順序
+    return out
+  }
+  // OpenRouter 的模型清單不需金鑰；OpenAI 相容服務通常需要
+  if (cfg.provider === 'openai') requireKey(cfg)
+  const headers = openAiHeaders(cfg)
+  delete headers['content-type']
+  const j = (await getJson(cfg, joinUrl(base, '/models'), headers, o)) as { data?: RawModel[]; models?: RawModel[] } | RawModel[]
+  const list = Array.isArray(j) ? j : (j.data ?? j.models ?? [])
+  const models: AiModelInfo[] = []
+  const seen = new Set<string>()
+  for (const m of list) {
+    if (!m?.id || seen.has(m.id)) continue
+    seen.add(m.id)
+    if (cfg.provider === 'openai' && !isChatModel(m.id)) continue
+    const info: AiModelInfo = { id: m.id }
+    if (m.name && m.name !== m.id) info.name = m.name
+    if (typeof m.context_length === 'number') info.contextLength = m.context_length
+    if (m.pricing) {
+      info.promptPrice = perMillion(m.pricing.prompt)
+      info.completionPrice = perMillion(m.pricing.completion)
+    }
+    models.push(info)
+  }
+  return models.sort((a, b) => a.id.localeCompare(b.id))
+}
+
+export interface ConnectionReport {
+  /** 一行說明，例如「連線成功・可用模型 312 個・剩餘額度 $4.20」 */
+  message: string
+  models: AiModelInfo[]
+  /** 目前設定的模型不在清單中時的提醒 */
+  warning?: string
+}
+
+function usd(n: number): string {
+  return '$' + (n >= 100 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(4).replace(/0+$/, '').replace(/\.$/, ''))
+}
+
+/**
+ * 測試連線與金鑰：OpenRouter 先查 /key（模型清單不需金鑰，無法驗證金鑰），
+ * 其他服務以需要驗證的 /models 端點測試。不呼叫模型，不會產生費用。
+ */
+export async function testConnection(cfg: AiCallConfig, o: { fetch: FetchLike; signal?: AbortSignal }): Promise<ConnectionReport> {
+  if (cfg.provider === 'remote-cli') throw new YtError('AI_ERROR', '遠端代理模式請使用「測試翻譯」')
+  requireKey(cfg)
+  const parts: string[] = ['連線成功']
+  if (cfg.provider === 'openrouter') {
+    const headers = openAiHeaders(cfg)
+    delete headers['content-type']
+    const j = (await getJson(cfg, joinUrl(baseOf(cfg), '/key'), headers, o)) as {
+      data?: { label?: string; usage?: number; limit?: number | null; limit_remaining?: number | null; is_free_tier?: boolean }
+    }
+    const d = j.data ?? {}
+    if (d.label) parts.push(`金鑰 ${d.label}`)
+    if (typeof d.usage === 'number') parts.push(`已使用 ${usd(d.usage)}`)
+    if (typeof d.limit_remaining === 'number') parts.push(`剩餘額度 ${usd(d.limit_remaining)}`)
+    else if (d.limit === null) parts.push('金鑰無額度上限（依帳戶餘額）')
+    if (d.is_free_tier) parts.push('免費方案（僅能使用免費模型，且有每日次數限制）')
+  }
+  const models = await listModels(cfg, o)
+  parts.splice(1, 0, `可用模型 ${models.length} 個`)
+  let warning: string | undefined
+  if (cfg.model && models.length && !models.some((m) => m.id === cfg.model))
+    warning = `目前設定的模型「${cfg.model}」不在清單中，請從下拉選單重新選擇。`
+  else if (!cfg.model) warning = '尚未選擇模型，請從下拉選單選擇。'
+  return { message: parts.join('・'), models, warning }
 }

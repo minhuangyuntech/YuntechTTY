@@ -16,7 +16,7 @@
 | **AI 代理** | 自動偵測遠端的 `claude`、`codex`、`pi`、`gemini`，會一併讀取 nvm 與 `~/.local/bin` 等互動式 PATH。可一鍵安裝與登入，並可**在 tmux 中執行**，斷線後代理繼續工作，之後再接回 |
 | **AI 輸入框** | 用一般文字框輸入（中文輸入法友善、可多行），再一次送進代理。提供 Esc、Ctrl+C、Shift+Tab 等常用按鍵與 `/` 指令。**貼上截圖會自動上傳到遠端並插入路徑**；編輯器中的選取內容可直接送給代理 |
 | **sudo** | 一鍵開啟 root shell（`sudo -i`，自動填入密碼）。任何終端機出現 `[sudo] password` 提示（含中文版）時，會跳出「填入密碼」按鈕。另有「以 sudo 執行指令」視窗。編輯器與檔案管理員遇到權限不足時可改用 sudo，也可切換成 root 瀏覽模式 |
-| **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude，或 OpenAI 相容的 OpenAI、Gemini、OpenRouter、Ollama），也可改用遠端已登入的 `claude -p` |
+| **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude、**OpenRouter**，或 OpenAI 相容的 OpenAI、Gemini、Ollama），可**測試連線**並從**下拉選單選擇模型**；也可改用遠端已登入的 `claude -p` |
 | **指令助手** | 左側新增「指令助手」面板（Ctrl+5），分 Linux／Python 兩種模式。**建議**：用中文描述需求，AI 依遠端環境（作業系統、Python 版本、可用工具）產生 1～3 個指令，附逐項說明與風險等級。**解釋**：說明指令或程式碼，或一鍵分析終端機最近的錯誤。**文件**：直接查詢遠端主機的 man、`--help`、pydoc，並可請 AI 整理成中文重點。**速查**：常用指令表，離線也能用。指令可「插入」終端機（不執行）或「執行」；危險指令會先跳出確認 |
 | **連接埠轉送** | 本機 → 遠端（`ssh -L`），可儲存到連線設定並自動啟動；用來在本機瀏覽器開啟遠端 dev server，或完成 Codex 的 1455 埠登入 |
 
@@ -137,15 +137,25 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 ### AI 翻譯與摘要
 
 <p>
+<img src="docs/screenshots/ai-settings.png" width="49%" alt="AI 設定：測試連線並從下拉選單選擇模型">
+<img src="docs/screenshots/ai-openrouter.png" width="49%" alt="OpenRouter：篩選免費模型並查看剩餘額度">
+</p>
+<p>
 <img src="docs/screenshots/ai-translate.png" width="49%" alt="自動翻譯代理回覆">
 <img src="docs/screenshots/ai-summary.png" width="49%" alt="AI 摘要">
 </p>
 
-1. 開啟「設定（Ctrl+,）→ AI 翻譯與摘要」，選擇服務並填入 **API Key**，按「儲存」，再按「測試翻譯」確認可以使用：
+1. 開啟「設定（Ctrl+,）→ AI 翻譯與摘要」，選擇服務並貼上 **API Key**：
+   - 按 **「測試連線」**：驗證金鑰與網路，並載入可用的模型清單。這一步不呼叫模型，不會產生費用。驗證成功的新金鑰會自動儲存；若想先存再測，也可以按「儲存」。
+   - 在 **「模型」下拉選單**選擇要用的模型。清單超過 15 個時會出現篩選框，可輸入 `claude`、`gpt`、`free` 等字詞，多個字詞以空白分隔。清單會記在本機，下次開啟不必重新載入；之後要更新清單，按 **「載入可用模型」**。清單裡沒有的模型，可選「自訂模型名稱…」直接輸入。
+   - 最後按 **「測試翻譯」**，用所選模型實際翻譯一句話，確認可以使用。
    - **Anthropic Claude API**：到 [console.anthropic.com](https://console.anthropic.com/) 建立 API Key。預設模型為 `claude-haiku-5-5`，速度快、費用低，適合翻譯。
-   - **OpenAI 相容 API**：選擇服務商預設，會自動填入 Base URL（OpenAI、Google Gemini、OpenRouter），再填入 API Key 與模型名稱。本機的 **Ollama／LM Studio** 不需要金鑰。
+   - **OpenRouter**：到 [openrouter.ai/keys](https://openrouter.ai/keys) 建立 API Key（`sk-or-v1-…`），一把金鑰即可使用各家數百種模型。測試連線時會顯示金鑰名稱、已使用金額與剩餘額度。模型清單會列出每百萬 tokens 的輸入／輸出價格與上下文長度，免費模型標示「免費」（有每日次數限制）。模型清單不需金鑰，可以先載入、挑好模型再填金鑰。
+   - **OpenAI 相容 API**：選擇服務商預設（OpenAI、Google Gemini、Ollama、LM Studio），會自動填入 Base URL，再填入 API Key 並載入模型。載入時會自動排除嵌入、語音、繪圖等無法對話的模型。本機的 **Ollama／LM Studio** 不需要金鑰。
    - **遠端 Claude Code（claude -p）**：不必填 API Key，直接使用遠端已登入的 Claude Code，會計入該帳號的用量。
-   - 沒有在介面填寫時，會自動讀取環境變數 `ANTHROPIC_API_KEY`／`OPENAI_API_KEY`。
+   - 沒有在介面填寫時，會自動讀取環境變數 `ANTHROPIC_API_KEY`／`OPENROUTER_API_KEY`／`OPENAI_API_KEY`。
+   - 以前用「OpenAI 相容 API」搭配 OpenRouter 網址的設定，更新後會自動改成「OpenRouter」服務，金鑰與模型會沿用。
+
 2. 在終端機分頁右上角按 **✨（AI 助理）**，右側會出現「翻譯／摘要」面板：
    - **翻譯**：勾選「自動翻譯新的回覆為繁體中文」後，代理每次回覆都會自動翻譯並保留 Markdown 與程式碼。也可以按「翻譯最新回覆」，或先在終端機選取文字再按「翻譯選取文字」。卡片上可以切換顯示原文、複製譯文。
    - **摘要**：按「產生 AI 摘要」，會依工作階段紀錄整理「目標／已完成／目前狀態／待辦與下一步／需要你注意的事」。
@@ -221,7 +231,7 @@ scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 41 項測試（含 AI API、紀錄解析、指令風險判斷與遠端文件查詢）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 46 項測試（含 AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
 

@@ -106,6 +106,8 @@ export const DEFAULT_SETTINGS: Settings = {
     provider: 'anthropic',
     anthropicModel: 'claude-haiku-5-5',
     anthropicBaseUrl: '',
+    openrouterModel: '',
+    openrouterBaseUrl: 'https://openrouter.ai/api/v1',
     openaiModel: '',
     openaiBaseUrl: 'https://api.openai.com/v1',
     remoteCommand: 'claude -p',

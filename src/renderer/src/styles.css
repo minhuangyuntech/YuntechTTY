@@ -1821,6 +1821,41 @@ input[type='checkbox'] {
   align-items: center;
   gap: 6px;
 }
+.ai-key-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.probe-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+.probe-result svg {
+  flex: none;
+  margin-top: 2px;
+}
+.probe-result.ok {
+  background: var(--accent-bg);
+  color: var(--accent);
+}
+.probe-result.err {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.input-btn .model-select {
+  flex: 1;
+  min-width: 0;
+}
+.input-btn > .btn {
+  flex: none;
+  white-space: nowrap;
+}
 
 /* markdown */
 .md {

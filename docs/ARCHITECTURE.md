@@ -104,7 +104,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 ```
 介面 AiPanel ──ai:transcript──▶ Core.readTranscript ──ssh exec──▶ 遠端 ~/.claude/projects/…/*.jsonl
      │                                     （每 4 秒增量讀取：只傳回上次位置之後的完整行）
-     └──ai:run(reqId)──▶ AiService ──net.fetch（SSE 串流）──▶ Anthropic／OpenAI 相容 API
+     └──ai:run(reqId)──▶ AiService ──net.fetch（SSE 串流）──▶ Anthropic／OpenRouter／OpenAI 相容 API
                               └── remote-cli：Core.runRemoteAi ──ssh exec──▶ 遠端 claude -p（stdin 傳入內容）
                  ◀──ai:delta(reqId, 片段)──
 ```
@@ -119,7 +119,16 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 翻譯：要求台灣繁體中文用語，保留 Markdown、程式碼、路徑、指令與錯誤訊息原文，只輸出譯文。
   - 摘要：固定「目標／已完成／目前狀態／待辦與下一步／需要你注意或決定的事」五段，並要求不得捏造。
   - 長內容會截斷：翻譯保留開頭，摘要保留最近的內容。
-- **API Key**：存在 `secrets.json`，以 `safeStorage` 加密；無法加密時只留在記憶體。沒有設定時會讀取環境變數 `ANTHROPIC_API_KEY`／`OPENAI_API_KEY`。
+- **服務**：`anthropic`（Messages API）、`openrouter`、`openai`（OpenAI 相容 `/chat/completions`），以及 `remote-cli`（遠端 `claude -p`）。OpenRouter 走 OpenAI 相容的路徑，另外附上 `HTTP-Referer` 與 `X-OpenRouter-Title`（相容舊名 `X-Title`）識別標頭。
+- **API Key**：每個服務各存一把，放在 `secrets.json`，以 `safeStorage` 加密；無法加密時只留在記憶體。沒有設定時會讀取環境變數 `ANTHROPIC_API_KEY`／`OPENROUTER_API_KEY`／`OPENAI_API_KEY`。舊版以「OpenAI 相容 + openrouter.ai 網址」設定的使用者，啟動時會自動遷移到 `openrouter`，金鑰與模型一併搬過去。
+- **測試連線與模型清單**（`ai:testConnection`、`ai:listModels`）：
+  - 可帶入輸入框中尚未儲存的金鑰（`AiProbeOverride`），金鑰只在主程序使用；介面在測試成功後才呼叫 `ai:setKey` 儲存。
+  - 不呼叫模型、不消耗 tokens，逾時 20 秒。
+  - Anthropic：`GET /v1/models?limit=1000`（依 `has_more`／`after_id` 分頁），保留 API 由新到舊的順序，並顯示 `display_name`。
+  - OpenRouter：模型清單 `GET /models` 不需金鑰，因此另以 `GET /key` 驗證金鑰，並顯示金鑰名稱、`usage` 與 `limit_remaining`。每個模型附上下文長度，價格由「每 token 美元字串」換算成每百萬 tokens；`-1`（Auto Router 等變動價格）不顯示價格。
+  - OpenAI 相容：`GET /models`，並以規則排除嵌入、語音、轉錄、繪圖、即時語音等無法對話的模型。
+  - 網路錯誤、逾時、非 JSON 回應（Base URL 填錯時常見）都會轉成中文說明。
+  - 介面把清單依「服務 + Base URL」快取在 `localStorage`，下拉選單永遠保留目前設定的模型（即使不在清單或被篩選掉）。
 - **錯誤處理**：401／403、404、429 都會轉成中文說明（金鑰錯誤、模型或端點不存在、額度不足）。本機的 Ollama、LM Studio 不需要金鑰。
 
 ## 指令助手
@@ -157,7 +166,8 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 ## 測試
 
 - `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
-- `tests/ai.test.ts`：以假的 HTTP 伺服器驗證 Anthropic 與 OpenAI 的 SSE 串流（含事件被切成兩段送達）、標頭與請求內容、錯誤訊息，以及三家代理紀錄格式的解析與增量讀取。
+- `tests/store.test.ts`：模擬 `safeStorage`，驗證舊版 OpenRouter 設定自動遷移（設定與加密金鑰）以及 `OPENROUTER_API_KEY` 環境變數。
+- `tests/ai.test.ts`：以假的 HTTP 伺服器驗證 Anthropic、OpenAI 與 OpenRouter 的 SSE 串流（含事件被切成兩段送達）、OpenRouter 識別標頭、標頭與請求內容、錯誤訊息；模型清單（Anthropic 分頁、OpenAI 排除非對話模型、OpenRouter 價格換算）、連線測試（OpenRouter `/key` 額度、模型不在清單的提醒、錯誤金鑰、非 JSON、無法連線）；以及三家代理紀錄格式的解析與增量讀取。
 - `tests/core.test.ts`（vitest）：對真實 sshd 執行 26 項整合測試，涵蓋：
   - 驗證：密碼、加密私鑰、重試、取消、主機金鑰變更、跳板、keyboard-interactive
   - 終端機：初始指令、resize、sudo 提示偵測與填入、root shell
@@ -167,7 +177,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 連接埠轉送、圖片上傳、斷線事件
   - 遠端文件查詢（精簡版系統改用 --help、shell 內建指令、pydoc、查無資料與不合法名稱）、遠端環境摘要
   - 遠端紀錄的增量讀取與 cwd 比對（含前綴相同的目錄不得誤判）、tmux 畫面擷取、遠端 `claude -p`
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中填入 API Key 並測試 → 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic API），每一步都會截圖。
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
 - `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd（2222 密碼／金鑰、2223 僅 kbd-interactive）、假代理與加密金鑰，CI 也使用它。
 
 ## 未來規劃

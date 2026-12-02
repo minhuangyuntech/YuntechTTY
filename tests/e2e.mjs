@@ -16,14 +16,53 @@ const userData = mkdtempSync(join(tmpdir(), 'yt-e2e-'))
 
 const log = (...a) => console.log('[e2e]', ...a)
 
-// 假的 Anthropic Messages API（SSE 串流），用來測試「設定 API Key → 翻譯／摘要」整條流程
+// 假的 Anthropic Messages API（SSE 串流）與 OpenRouter API，用來測試「設定 API Key → 測試連線 → 選模型 → 翻譯／摘要」整條流程
 const aiCalls = []
+const OR_MODELS = [
+  ...['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5'],
+  ...['openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano', 'google/gemini-2.5-flash', 'google/gemini-2.5-pro'],
+  ...['mistralai/mistral-medium-3', 'mistralai/codestral-2508', 'deepseek/deepseek-v3.2', 'qwen/qwen3-235b-a22b', 'x-ai/grok-4-fast'],
+  ...['z-ai/glm-4.6', 'moonshotai/kimi-k2', 'meta-llama/llama-4-maverick']
+].map((id, i) => ({ id, name: id.split('/')[1], context_length: 128000 + i * 8000, pricing: { prompt: String((i + 1) * 1e-7), completion: String((i + 1) * 4e-7) } }))
+OR_MODELS.push(
+  { id: 'meta-llama/llama-4-scout:free', name: 'Meta: Llama 4 Scout (free)', context_length: 128000, pricing: { prompt: '0', completion: '0' } },
+  { id: 'qwen/qwen3-coder:free', name: 'Qwen: Qwen3 Coder (free)', context_length: 262144, pricing: { prompt: '0', completion: '0' } }
+)
 const aiServer = http.createServer((req, res) => {
   let raw = ''
   req.on('data', (c) => (raw += c))
   req.on('end', () => {
     const body = JSON.parse(raw || '{}')
-    aiCalls.push({ key: req.headers['x-api-key'], model: body.model })
+    const path = new URL(req.url, 'http://x').pathname
+    const bearer = String(req.headers.authorization ?? '').replace(/^Bearer /, '')
+    aiCalls.push({ method: req.method, path, key: req.headers['x-api-key'] ?? bearer, model: body.model, title: req.headers['x-openrouter-title'] })
+    const json = (code, d) => {
+      res.writeHead(code, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(d))
+    }
+    if (path === '/v1/models') {
+      if (req.headers['x-api-key'] !== 'sk-ant-e2e') return json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } })
+      return json(200, {
+        data: [
+          { id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5', type: 'model' },
+          { id: 'claude-sonnet-5-5', display_name: 'Claude Sonnet 5.5', type: 'model' },
+          { id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5', type: 'model' }
+        ],
+        has_more: false
+      })
+    }
+    if (path === '/or/api/v1/models') return json(200, { data: OR_MODELS })
+    if (path.startsWith('/or/')) {
+      if (bearer !== 'sk-or-v1-e2e') return json(401, { error: { message: 'No auth credentials found', code: 401 } })
+      if (path === '/or/api/v1/key') return json(200, { data: { label: 'sk-or-v1-e2e…', usage: 0.25, limit: 5, limit_remaining: 4.75, is_free_tier: false } })
+      if (path === '/or/api/v1/chat/completions') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        for (const t of ['（OpenRouter）', '代理已完成重構，', '42 項測試全部通過。']) res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`)
+        res.write('data: [DONE]\n\n')
+        return res.end()
+      }
+      return json(404, { error: { message: 'not found' } })
+    }
     if (req.headers['x-api-key'] !== 'sk-ant-e2e') {
       res.writeHead(401, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))
@@ -224,18 +263,62 @@ try {
     await shot('16b-reattached')
   })
 
-  await step('AI：在設定填入 API Key 並測試', async () => {
+  await step('AI：輸入 API Key、測試連線、從下拉選單選模型', async () => {
     await win.keyboard.press('Control+,')
     await win.waitForSelector('.settings-modal')
     const m = win.locator('.settings-modal')
-    await m.locator('input[type=password]').fill('sk-ant-e2e')
-    await m.getByRole('button', { name: '儲存', exact: true }).click()
-    await m.locator('.chip.ok', { hasText: '已儲存' }).waitFor()
     await m.locator('input[placeholder="https://api.anthropic.com"]').fill(AI_BASE)
+    // 錯誤的金鑰：顯示驗證失敗，不會儲存
+    await m.locator('input[type=password]').fill('sk-ant-wrong')
+    await m.getByRole('button', { name: /測試連線/ }).click()
+    await m.locator('.probe-result.err', { hasText: '驗證失敗' }).waitFor({ timeout: 15000 })
+    await m.locator('.chip', { hasText: '未設定' }).waitFor()
+    // 正確的金鑰：連線成功後自動儲存，並載入模型清單
+    await m.locator('input[type=password]').fill('sk-ant-e2e')
+    await m.getByRole('button', { name: /測試連線/ }).click()
+    await m.locator('.probe-result.ok', { hasText: '可用模型 3 個' }).waitFor({ timeout: 15000 })
+    await m.locator('.chip.ok', { hasText: '已儲存' }).waitFor()
+    const sel = m.locator('select.model-select')
+    if ((await sel.locator('option').count()) !== 4) throw new Error('model options: ' + (await sel.locator('option').allTextContents()))
+    await sel.selectOption('claude-opus-5-5')
+    if ((await sel.inputValue()) !== 'claude-opus-5-5') throw new Error('select model failed')
+    await sel.selectOption('claude-haiku-5-5')
     await m.getByRole('button', { name: /測試翻譯/ }).click()
     await m.locator('.hint-box', { hasText: '42 項測試全部通過' }).waitFor({ timeout: 15000 })
     await m.locator('.key-label').scrollIntoViewIfNeeded()
+    await win.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }).catch(() => undefined)
     await shot('19-ai-settings')
+  })
+
+  await step('AI：OpenRouter 載入模型、篩選、測試連線與翻譯', async () => {
+    const m = win.locator('.settings-modal')
+    const provider = m.locator('select', { has: win.locator('option[value=openrouter]') })
+    await provider.selectOption('openrouter')
+    await m.locator('input[placeholder="https://openrouter.ai/api/v1"]').fill(AI_BASE + '/or/api/v1')
+    // OpenRouter 的模型清單不需金鑰
+    await m.getByRole('button', { name: /載入可用模型/ }).click()
+    await m.locator('.probe-result.ok', { hasText: `已載入 ${OR_MODELS.length} 個模型` }).waitFor({ timeout: 15000 })
+    const sel = m.locator('select.model-select')
+    await m.locator('.model-filter').fill('free')
+    const opts = (await sel.locator('option').allTextContents()).filter((t) => t.includes('/'))
+    if (opts.length !== 2 || !opts.every((t) => t.includes('免費'))) throw new Error('free filter: ' + opts)
+    await sel.selectOption('qwen/qwen3-coder:free')
+    await m.locator('.muted', { hasText: '上下文 262K tokens' }).waitFor()
+    await m.locator('input[type=password]').fill('sk-or-v1-e2e')
+    await m.getByRole('button', { name: /測試連線/ }).click()
+    await m.locator('.probe-result.ok', { hasText: '剩餘額度 $4.75' }).waitFor({ timeout: 15000 })
+    await m.locator('.chip.ok', { hasText: '已儲存' }).waitFor()
+    await m.locator('.model-filter').fill('')
+    await m.getByRole('button', { name: /測試翻譯/ }).click()
+    await m.locator('.hint-box', { hasText: '（OpenRouter）' }).waitFor({ timeout: 15000 })
+    await m.locator('.key-label').scrollIntoViewIfNeeded()
+    await win.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }).catch(() => undefined)
+    await shot('19b-ai-openrouter')
+    const chat = aiCalls.find((c) => c.path === '/or/api/v1/chat/completions')
+    if (!chat || chat.model !== 'qwen/qwen3-coder:free' || chat.title !== 'YuntechTTY') throw new Error('unexpected OpenRouter call ' + JSON.stringify(chat))
+    // 切回 Anthropic：模型清單從快取還原
+    await provider.selectOption('anthropic')
+    if ((await m.locator('select.model-select').inputValue()) !== 'claude-haiku-5-5') throw new Error('anthropic model not restored')
     await win.getByRole('button', { name: '完成' }).click()
   })
 
@@ -262,7 +345,9 @@ try {
     await win.locator('.ai-panel:visible .md-h2', { hasText: '待辦與下一步' }).waitFor({ timeout: 20000 })
     await sleep(400)
     await shot('21-ai-summary')
-    if (!aiCalls.every((c) => c.key === 'sk-ant-e2e' && c.model === 'claude-haiku-5-5')) throw new Error('unexpected AI calls ' + JSON.stringify(aiCalls))
+    const msgCalls = aiCalls.filter((c) => c.path === '/v1/messages')
+    if (!msgCalls.length || !msgCalls.every((c) => c.key === 'sk-ant-e2e' && c.model === 'claude-haiku-5-5'))
+      throw new Error('unexpected AI calls ' + JSON.stringify(msgCalls))
   })
 
   await step('指令助手：用中文產生 Linux 指令並插入終端機', async () => {

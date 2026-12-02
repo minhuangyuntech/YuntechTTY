@@ -88,6 +88,8 @@ const api: YtApi = {
   ai: {
     keyStatus: () => inv('ai:keyStatus'),
     setKey: (p, k) => inv('ai:setKey', p, k),
+    listModels: (p, o) => inv('ai:listModels', p, o),
+    testConnection: (p, o) => inv('ai:testConnection', p, o),
     run: (id, req) => inv('ai:run', id, req),
     cancel: (id) => inv('ai:cancel', id),
     onDelta: (cb) => on('ai:delta', cb),

@@ -1,7 +1,7 @@
 import * as http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { clampInput, mostlyChinese, runAiTask, type FetchLike } from '../src/main/core/ai'
+import { clampInput, isChatModel, listModels, mostlyChinese, perMillion, runAiTask, testConnection, type FetchLike } from '../src/main/core/ai'
 import { extractMessage, parseTranscript } from '../src/main/core/transcripts'
 
 const nodeFetch: FetchLike = (url, init) => fetch(url, init) as ReturnType<FetchLike>
@@ -21,6 +21,37 @@ beforeAll(async () => {
         res.writeHead(401, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }))
         return
+      }
+      if (req.method === 'GET') {
+        const json = (d: unknown): void => {
+          res.writeHead(200, { 'content-type': 'application/json' })
+          res.end(JSON.stringify(d))
+        }
+        const u = new URL(req.url ?? '/', 'http://x')
+        if (u.pathname === '/v1/models' && req.headers['x-api-key']) {
+          // Anthropic：分頁回傳
+          if (!u.searchParams.get('after_id'))
+            return json({ data: [{ id: 'claude-opus-5-5', display_name: 'Claude Opus 5.5', type: 'model' }], has_more: true, last_id: 'claude-opus-5-5' })
+          return json({ data: [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5', type: 'model' }], has_more: false, last_id: 'claude-haiku-5-5' })
+        }
+        if (u.pathname === '/oai/v1/models')
+          return json({ object: 'list', data: ['gpt-5-mini', 'text-embedding-3-small', 'whisper-1', 'gpt-4o-mini-tts', 'dall-e-3', 'gpt-5'].map((id) => ({ id, object: 'model' })) })
+        if (u.pathname === '/or/api/v1/models')
+          return json({
+            data: [
+              { id: 'z-ai/glm-5', name: 'Z.ai: GLM 5', context_length: 200000, pricing: { prompt: '0.0000006', completion: '0.0000022' } },
+              { id: 'meta-llama/llama-4-scout:free', name: 'Meta: Llama 4 Scout (free)', context_length: 128000, pricing: { prompt: '0', completion: '0' } },
+              { id: 'openrouter/auto', name: 'Auto Router', context_length: 2000000, pricing: { prompt: '-1', completion: '-1' } }
+            ]
+          })
+        if (u.pathname === '/or/api/v1/key')
+          return json({ data: { label: 'sk-or-v1-abc…123', usage: 1.5, limit: 10, limit_remaining: 8.5, is_free_tier: false } })
+        if (u.pathname === '/html/models') {
+          res.writeHead(200, { 'content-type': 'text/html' })
+          return res.end('<html>not an api</html>')
+        }
+        res.writeHead(404, { 'content-type': 'application/json' })
+        return res.end(JSON.stringify({ error: { message: 'not found' } }))
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       if (req.url === '/v1/messages') {
@@ -96,7 +127,90 @@ describe('AI providers', () => {
     ).resolves.toBe('摘要完成')
   })
 
+  it('OpenRouter chat sends attribution headers', async () => {
+    const out = await runAiTask(
+      { provider: 'openrouter', model: 'z-ai/glm-5', baseUrl: base + '/or/api/v1', apiKey: 'sk-or-v1-test' },
+      'translate',
+      'hi',
+      { fetch: nodeFetch }
+    )
+    expect(out).toBe('摘要完成')
+    expect(last.url).toBe('/or/api/v1/chat/completions')
+    expect(last.headers?.authorization).toBe('Bearer sk-or-v1-test')
+    expect(last.headers?.['http-referer']).toBe('https://github.com/minhuangyuntech/YuntechTTY')
+    expect(last.headers?.['x-openrouter-title']).toBe('YuntechTTY')
+    // OpenRouter 不是本機服務，沒有金鑰要報錯；沒有模型也要報錯
+    await expect(
+      runAiTask({ provider: 'openrouter', model: 'x', baseUrl: base + '/or/api/v1' }, 'translate', 'hi', { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_NOKEY.*OpenRouter/)
+    await expect(
+      runAiTask({ provider: 'openrouter', model: '', baseUrl: base + '/or/api/v1', apiKey: 'k' }, 'translate', 'hi', { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_MODEL/)
+  })
+
+  it('lists models for each provider', async () => {
+    const a = await listModels({ provider: 'anthropic', model: '', baseUrl: base, apiKey: 'sk-ant-test' }, { fetch: nodeFetch })
+    expect(a).toEqual([
+      { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+      { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' }
+    ])
+    expect(last.url).toContain('after_id=claude-opus-5-5')
+    expect(last.headers?.['anthropic-version']).toBe('2023-06-01')
+
+    const o = await listModels({ provider: 'openai', model: '', baseUrl: base + '/oai/v1', apiKey: 'sk-test' }, { fetch: nodeFetch })
+    expect(o.map((m) => m.id)).toEqual(['gpt-5', 'gpt-5-mini'])
+
+    // OpenRouter 的模型清單不需金鑰
+    const r = await listModels({ provider: 'openrouter', model: '', baseUrl: base + '/or/api/v1' }, { fetch: nodeFetch })
+    expect(r.map((m) => m.id)).toEqual(['meta-llama/llama-4-scout:free', 'openrouter/auto', 'z-ai/glm-5'])
+    expect(r[2]).toMatchObject({ name: 'Z.ai: GLM 5', contextLength: 200000, promptPrice: 0.6, completionPrice: 2.2 })
+    expect(r[0]).toMatchObject({ promptPrice: 0, completionPrice: 0 })
+    expect(r[1].promptPrice).toBeUndefined()
+    expect(last.headers?.['x-openrouter-title']).toBe('YuntechTTY')
+
+    await expect(listModels({ provider: 'anthropic', model: '', baseUrl: base }, { fetch: nodeFetch })).rejects.toThrow(/AI_NOKEY/)
+    await expect(
+      listModels({ provider: 'openai', model: '', baseUrl: base + '/html', apiKey: 'k' }, { fetch: nodeFetch })
+    ).rejects.toThrow(/不是 JSON/)
+    await expect(
+      listModels({ provider: 'openai', model: '', baseUrl: base + '/nope', apiKey: 'k' }, { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_MODEL.*404/)
+    await expect(
+      listModels({ provider: 'openai', model: '', baseUrl: 'http://127.0.0.1:1/v1' }, { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_NET.*127\.0\.0\.1:1/)
+  })
+
+  it('tests connections without calling a model', async () => {
+    const r = await testConnection(
+      { provider: 'openrouter', model: 'z-ai/glm-5', baseUrl: base + '/or/api/v1', apiKey: 'sk-or-v1-test' },
+      { fetch: nodeFetch }
+    )
+    expect(r.message).toBe('連線成功・可用模型 3 個・金鑰 sk-or-v1-abc…123・已使用 $1.50・剩餘額度 $8.50')
+    expect(r.warning).toBeUndefined()
+    expect(r.models).toHaveLength(3)
+
+    const a = await testConnection({ provider: 'anthropic', model: 'claude-old', baseUrl: base, apiKey: 'sk-ant-test' }, { fetch: nodeFetch })
+    expect(a.message).toBe('連線成功・可用模型 2 個')
+    expect(a.warning).toContain('claude-old')
+
+    // OpenRouter 的錯誤金鑰在 /key 就會被擋下
+    await expect(
+      testConnection({ provider: 'openrouter', model: '', baseUrl: base + '/or/api/v1', apiKey: 'sk-or-bad' }, { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_AUTH.*OpenRouter/)
+    await expect(
+      testConnection({ provider: 'openrouter', model: '', baseUrl: base + '/or/api/v1' }, { fetch: nodeFetch })
+    ).rejects.toThrow(/AI_NOKEY/)
+  })
+
   it('helpers', () => {
+    expect(isChatModel('gpt-5-mini')).toBe(true)
+    expect(isChatModel('qwen3:8b')).toBe(true)
+    expect(isChatModel('nomic-embed-text:latest')).toBe(false)
+    expect(isChatModel('models/text-embedding-004')).toBe(false)
+    expect(isChatModel('gpt-4o-realtime-preview')).toBe(false)
+    expect(perMillion('0.000003')).toBe(3)
+    expect(perMillion('-1')).toBeUndefined()
+    expect(perMillion(undefined)).toBeUndefined()
     expect(mostlyChinese('這是中文回覆，含 `npm install` 指令')).toBe(true)
     expect(mostlyChinese('I updated the auth module and ran tests.')).toBe(false)
     expect(clampInput('summary', 'a'.repeat(100_000)).length).toBeLessThan(91_000)

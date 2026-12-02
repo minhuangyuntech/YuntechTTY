@@ -38,6 +38,14 @@ export function useAiStatus(): { label: string; ready: boolean; warn?: string } 
     const ok = keys ? keys.anthropic !== 'none' : true
     return { label: `Claude API・${ai.anthropicModel}`, ready: ok, warn: ok ? undefined : '尚未設定 Anthropic API Key' }
   }
+  if (ai.provider === 'openrouter') {
+    const ok = keys ? keys.openrouter !== 'none' : true
+    return {
+      label: `OpenRouter・${ai.openrouterModel || '（未選擇模型）'}`,
+      ready: ok && !!ai.openrouterModel,
+      warn: !ok ? '尚未設定 OpenRouter API Key' : !ai.openrouterModel ? '尚未選擇模型（設定 → 載入可用模型）' : undefined
+    }
+  }
   const ok = (keys ? keys.openai !== 'none' : true) || /localhost|127\.0\.0\.1/.test(ai.openaiBaseUrl)
   return {
     label: `OpenAI 相容・${ai.openaiModel || '（未設定模型）'}`,

@@ -235,15 +235,19 @@ export interface ActiveForward extends PortForwardSpec {
   connections: number
 }
 
-export type AiProvider = 'anthropic' | 'openai' | 'remote-cli'
+export type AiProvider = 'anthropic' | 'openrouter' | 'openai' | 'remote-cli'
+/** 需要 API Key 的服務 */
+export type AiKeyProvider = 'anthropic' | 'openrouter' | 'openai'
 /** translate／summary：AI 助理；suggest／explain／doc／error：指令助手 */
 export type AiTask = 'translate' | 'summary' | 'suggest' | 'explain' | 'doc' | 'error'
 
 export interface AiSettings {
-  /** anthropic：Claude API；openai：OpenAI 相容 API（OpenAI、Gemini、OpenRouter、Ollama…）；remote-cli：遠端 claude -p */
+  /** anthropic：Claude API；openrouter：OpenRouter；openai：OpenAI 相容 API（OpenAI、Gemini、Ollama…）；remote-cli：遠端 claude -p */
   provider: AiProvider
   anthropicModel: string
   anthropicBaseUrl: string
+  openrouterModel: string
+  openrouterBaseUrl: string
   openaiModel: string
   openaiBaseUrl: string
   remoteCommand: string
@@ -253,8 +257,32 @@ export interface AiSettings {
 
 export interface AiKeyStatus {
   anthropic: 'saved' | 'env' | 'none'
+  openrouter: 'saved' | 'env' | 'none'
   openai: 'saved' | 'env' | 'none'
   encryptionAvailable: boolean
+}
+
+export interface AiModelInfo {
+  id: string
+  name?: string
+  contextLength?: number
+  /** 美元／每百萬 tokens */
+  promptPrice?: number
+  completionPrice?: number
+}
+
+/** 測試連線或載入模型時，可暫時覆寫（尚未儲存的）API Key 與 Base URL */
+export interface AiProbeOverride {
+  apiKey?: string
+  baseUrl?: string
+}
+
+export interface AiTestResult {
+  ok: boolean
+  message: string
+  models?: AiModelInfo[]
+  /** 測試成功且使用了輸入框中的新金鑰時，已自動儲存 */
+  savedKey?: boolean
 }
 
 export interface AiRunRequest {

@@ -1,5 +1,9 @@
 import type { CmdLang } from './cmd'
 import type {
+  AiKeyProvider,
+  AiModelInfo,
+  AiProbeOverride,
+  AiTestResult,
   ActiveForward,
   CommandDoc,
   AiKeyStatus,
@@ -105,7 +109,11 @@ export interface YtApi {
   }
   ai: {
     keyStatus(): Promise<AiKeyStatus>
-    setKey(provider: 'anthropic' | 'openai', key: string | null): Promise<AiKeyStatus>
+    setKey(provider: AiKeyProvider, key: string | null): Promise<AiKeyStatus>
+    /** 載入可用模型；override 可帶入尚未儲存的金鑰或網址 */
+    listModels(provider: AiKeyProvider, override?: AiProbeOverride): Promise<AiModelInfo[]>
+    /** 測試金鑰與連線（不呼叫模型、不產生費用），失敗時 ok=false 並附原因 */
+    testConnection(provider: AiKeyProvider, override?: AiProbeOverride): Promise<AiTestResult>
     /** 執行翻譯或摘要；串流片段透過 onDelta 送達，完成後回傳全文 */
     run(reqId: string, req: AiRunRequest): Promise<string>
     cancel(reqId: string): Promise<void>
