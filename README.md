@@ -1,0 +1,208 @@
+# YuntechTTY
+
+跨平台（Windows／macOS／Linux）的 SSH 工作台，用來取代 PuTTY：一個視窗裡就有 **SSH 終端機、SFTP 檔案管理員、程式碼編輯器、sudo 工具**，還可以在遠端執行並指揮 **Claude Code、OpenAI Codex CLI、pi** 等 AI 程式碼代理，不必離開自己的電腦。
+
+![AI 代理分頁：在 tmux 中執行 Claude Code，下方是 AI 輸入框](docs/screenshots/agent.png)
+
+## 功能
+
+| 類別 | 內容 |
+| --- | --- |
+| **連線** | 儲存連線設定（類似 PuTTY Saved Sessions），支援群組與顏色標籤，以及 `user@host:port` 快速連線、從 `~/.ssh/config` 一鍵匯入。驗證方式有密碼、私鑰（OpenSSH／PPK v2）、SSH Agent／Pageant、keyboard-interactive（2FA）。可設定跳板主機（ProxyJump）與保活。斷線時可一鍵重新連線 |
+| **安全** | 第一次連線會顯示主機金鑰指紋；金鑰變更時跳出紅色警告。已信任 OpenSSH `known_hosts` 的主機不會重複詢問。密碼一律以作業系統金鑰加密儲存（Windows DPAPI、macOS Keychain、Linux libsecret） |
+| **終端機** | 使用 xterm.js（VS Code 同款），開啟 WebGL 加速並正確處理中文全形寬度。同一條連線可開多個分頁。支援搜尋、字體縮放、選取即複製、右鍵貼上，Ctrl+C 在有選取時複製、Ctrl+V 貼上 |
+| **檔案管理員** | 透過 SFTP 瀏覽遠端，支援拖放上傳（含整個資料夾）、下載（附進度）、新增、重新命名、刪除、權限與擁有者設定、複製路徑。可在任一資料夾開啟終端機或啟動 AI 代理 |
+| **編輯器** | 使用 Monaco（VS Code 編輯器核心），雙擊遠端檔案即可編輯，Ctrl+S 存回遠端，提供語法高亮。UTF-8 與 Big5 會自動判斷，存檔時保留原編碼。也可以開啟本機檔案 |
+| **AI 代理** | 自動偵測遠端的 `claude`、`codex`、`pi`、`gemini`，會一併讀取 nvm 與 `~/.local/bin` 等互動式 PATH。可一鍵安裝與登入，並可**在 tmux 中執行**，斷線後代理繼續工作，之後再接回 |
+| **AI 輸入框** | 用一般文字框輸入（中文輸入法友善、可多行），再一次送進代理。提供 Esc、Ctrl+C、Shift+Tab 等常用按鍵與 `/` 指令。**貼上截圖會自動上傳到遠端並插入路徑**；編輯器中的選取內容可直接送給代理 |
+| **sudo** | 一鍵開啟 root shell（`sudo -i`，自動填入密碼）。任何終端機出現 `[sudo] password` 提示（含中文版）時，會跳出「填入密碼」按鈕。另有「以 sudo 執行指令」視窗。編輯器與檔案管理員遇到權限不足時可改用 sudo，也可切換成 root 瀏覽模式 |
+| **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude，或 OpenAI 相容的 OpenAI、Gemini、OpenRouter、Ollama），也可改用遠端已登入的 `claude -p` |
+| **連接埠轉送** | 本機 → 遠端（`ssh -L`），可儲存到連線設定並自動啟動；用來在本機瀏覽器開啟遠端 dev server，或完成 Codex 的 1455 埠登入 |
+
+<p>
+<img src="docs/screenshots/sudo-prompt.png" width="49%" alt="偵測到 sudo 密碼提示">
+<img src="docs/screenshots/files-editor.png" width="49%" alt="檔案管理員與編輯器">
+</p>
+
+## 安裝與執行
+
+需要 [Node.js](https://nodejs.org/) 22 LTS（20 以上亦可）與 Git。
+
+```bash
+git clone git@github.com:minhuangyuntech/YuntechTTY.git
+cd YuntechTTY
+```
+
+### 最簡單的方式：start.bat
+
+在 Windows 上**雙擊 `start.bat`** 即可啟動：
+- 第一次執行會自動 `npm install` 並建置，需要幾分鐘。
+- 之後只有原始碼有變動時才會重新建置，平常幾秒內就會開啟。
+
+| 指令 | 用途 |
+| --- | --- |
+| `start.bat` | 一般啟動（命令視窗會自動關閉，不影響程式） |
+| `start.bat --dev` | 開發模式（修改原始碼後畫面自動更新） |
+| `start.bat --rebuild` | 強制重新建置 |
+
+macOS／Linux 請用 `./start.sh`（參數相同），或執行 `npm start`。
+
+### 從原始碼執行（開發者）
+
+```bash
+npm install
+npm run dev          # 開發模式（含熱重載）
+```
+
+### 打包成安裝檔
+
+```bash
+npm run dist:win         # Windows x64：release/<版本>/YuntechTTY-Setup-<版本>-x64.exe 與免安裝版 YuntechTTY-Portable-<版本>.exe
+npm run dist:win:arm64   # Windows on ARM 安裝檔
+npm run dist:mac         # macOS：.dmg（需在 macOS 上執行）
+npm run dist:linux       # Linux：.AppImage 與 .deb
+```
+
+打包時會**直接沿用 `npm install` 已下載的 Electron**（`node_modules/electron/dist`），不必再從 GitHub 下載約 110 MB 的 Electron。只有跨架構打包（例如 arm64）才需要另外下載。
+
+#### 打包時下載逾時（`Timeout awaiting 'request'`）
+
+NSIS 安裝程式工具（數 MB）仍需要從 GitHub 下載一次，之後會放在快取中。若連 GitHub 很慢，可先設定鏡像站再打包：
+
+```bat
+:: 命令提示字元（cmd）
+set ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+set ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/
+npm run dist:win
+```
+
+PowerShell 請改用 `$env:ELECTRON_MIRROR="…"` 的寫法。`npm install` 時若 Electron 下載失敗，再執行一次 `start.bat` 即可補下載。
+
+GitHub Actions（`.github/workflows/build.yml`）會在每次 push 與推送 `v*` 標籤時，先跑型別檢查、整合測試與 E2E，再同時打包三個平台的安裝檔，可在 Actions 頁面下載。
+
+> 安裝檔沒有程式碼簽章。Windows 首次執行若出現 SmartScreen，請點「其他資訊 → 仍要執行」；macOS 請在 Finder 中按右鍵 → 打開。
+
+## 使用說明
+
+### 連線
+- 左側「連線」面板按 **＋** 新增，或在歡迎頁輸入 `user@host:port` 快速連線。
+- **雙擊**連線設定即可登入；已連線時再雙擊，會在同一條連線上開新的終端機分頁。
+- 右鍵選單有「另開一條新連線」「開啟 root shell」「中斷連線」「複製設定」等功能。
+- 驗證方式選「自動」時，會依序嘗試 SSH Agent、`~/.ssh/id_ed25519`／`id_ecdsa`／`id_rsa`，最後才詢問密碼。
+- PuTTY 的 **PPK v3** 金鑰請先用 PuTTYgen 選「Conversions → Export OpenSSH key」轉換。
+
+### 終端機快捷鍵
+
+| 快捷鍵 | 功能 |
+| --- | --- |
+| Ctrl+C（有選取時）／Ctrl+Shift+C | 複製 |
+| Ctrl+V／Ctrl+Shift+V | 貼上（剪貼簿是圖片時，會上傳到遠端並貼上路徑） |
+| Shift+Enter | 送出 ESC+Enter（Claude Code 等代理的「換行」） |
+| Ctrl+Shift+F | 搜尋終端機內容 |
+| Ctrl+＝／Ctrl+－／Ctrl+0 | 字體放大／縮小／還原 |
+| Ctrl+Shift+T／Ctrl+Shift+W | 新終端機／關閉分頁 |
+| Ctrl+Tab | 切換分頁 |
+| Ctrl+1～4 | 切換「連線／檔案／AI 代理／工具」面板 |
+
+macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Linux 版沒有原生選單列，因此 Ctrl+R、Alt 等按鍵都會直接送到遠端。
+
+### 檔案與編輯器
+- 從系統拖放檔案或資料夾到「檔案」面板即可上傳；拖到某個資料夾列上，會上傳到該資料夾裡。
+- 雙擊檔案即在編輯器開啟。沒有權限時會詢問是否改用 sudo；以 sudo 存檔會**保留原檔案的擁有者與權限**。
+- 面板上方的盾牌圖示是「root 瀏覽模式」：開啟後列目錄、開檔、刪除、上傳、下載都以 sudo 執行。
+- 刪除時會拒絕 `/`、`/etc`、`/usr` 等系統目錄與家目錄本身，避免誤刪。
+
+![權限不足時改用 sudo 儲存](docs/screenshots/sudo-save.png)
+
+### AI 代理
+
+1. 先在「檔案」面板切換到專案資料夾，再到「AI 代理」面板。工作目錄會自動帶入目前的資料夾。
+2. 未安裝的代理可按「安裝」，會在新分頁執行官方安裝指令：
+   - Claude Code：`curl -fsSL https://claude.ai/install.sh | bash`
+   - Codex：`npm install -g @openai/codex`
+   - pi：`curl -fsSL https://pi.dev/install.sh | sh` 或 `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`
+3. 第一次使用請按「登入」：
+   - **Claude Code**：啟動後依畫面顯示的網址在本機瀏覽器登入，再把授權碼貼回（可用 AI 輸入框貼上）。
+   - **Codex**：建議用「裝置碼登入」（`codex login --device-auth`，需先在 ChatGPT 安全設定啟用）；也可選「透過 1455 埠轉送登入」，程式會自動建立轉送。
+   - **pi**：啟動後輸入 `/login`，或事先設定 `ANTHROPIC_API_KEY` 等環境變數。
+4. 按「啟動」。勾選「在 tmux 中執行」時，代理會跑在名為 `yt-<代理>-<資料夾>` 的 tmux 工作階段。網路斷線或關掉程式，代理都會繼續工作；之後可按「重新連線」，或在面板下方的「tmux 工作階段」按「接回」。
+5. 在分頁下方的 **AI 輸入框**打字，按 Ctrl+Enter 送出。輸入框內按 Enter 是換行。可貼上或拖放截圖。
+6. 在編輯器選取程式碼後按「傳給 AI」（或 Ctrl+Shift+A），會把檔名、行號與程式碼加進 AI 輸入框。
+
+> tmux 開啟了滑鼠模式：滾輪可捲動歷史輸出，按住 **Shift 拖曳**才能選取文字。
+
+### AI 翻譯與摘要
+
+<p>
+<img src="docs/screenshots/ai-translate.png" width="49%" alt="自動翻譯代理回覆">
+<img src="docs/screenshots/ai-summary.png" width="49%" alt="AI 摘要">
+</p>
+
+1. 開啟「設定（Ctrl+,）→ AI 翻譯與摘要」，選擇服務並填入 **API Key**，按「儲存」，再按「測試翻譯」確認可以使用：
+   - **Anthropic Claude API**：到 [console.anthropic.com](https://console.anthropic.com/) 建立 API Key。預設模型為 `claude-haiku-5-5`，速度快、費用低，適合翻譯。
+   - **OpenAI 相容 API**：選擇服務商預設，會自動填入 Base URL（OpenAI、Google Gemini、OpenRouter），再填入 API Key 與模型名稱。本機的 **Ollama／LM Studio** 不需要金鑰。
+   - **遠端 Claude Code（claude -p）**：不必填 API Key，直接使用遠端已登入的 Claude Code，會計入該帳號的用量。
+   - 沒有在介面填寫時，會自動讀取環境變數 `ANTHROPIC_API_KEY`／`OPENAI_API_KEY`。
+2. 在終端機分頁右上角按 **✨（AI 助理）**，右側會出現「翻譯／摘要」面板：
+   - **翻譯**：勾選「自動翻譯新的回覆為繁體中文」後，代理每次回覆都會自動翻譯並保留 Markdown 與程式碼。也可以按「翻譯最新回覆」，或先在終端機選取文字再按「翻譯選取文字」。卡片上可以切換顯示原文、複製譯文。
+   - **摘要**：按「產生 AI 摘要」，會依工作階段紀錄整理「目標／已完成／目前狀態／待辦與下一步／需要你注意的事」。
+3. 「來源」預設是該代理的工作階段紀錄（Claude Code、Codex、pi）。其他程式可改選「終端機畫面內容」，tmux 分頁會連同捲動歷史一起擷取。
+4. 勾選設定中的「新開的 AI 代理分頁自動開啟 AI 助理並翻譯回覆」，之後啟動代理時就會自動開始翻譯。
+
+> 翻譯與摘要的內容會送到你選擇的 AI 服務。API Key 以作業系統金鑰加密，只在本機主程序使用，不會傳給介面程序或遠端主機。
+
+### sudo
+- 「工具」面板 →「開啟 root shell（sudo -i）」會自動填入密碼。
+- sudo 密碼依序取自：本次連線的快取 → 已儲存的 sudo 密碼 → 登入密碼（可在連線設定關閉）→ 詢問使用者。密碼錯誤時會自動改為詢問。
+- 「以 sudo 執行指令」視窗適合 `apt update`、`systemctl restart nginx` 這類單一指令，會即時顯示輸出與結束代碼。需要互動的程式（vim、top）請改用 root shell 分頁。
+
+### 連接埠轉送
+在「工具」面板輸入「本機埠 → 遠端主機:遠端埠」。例如遠端的 Vite dev server 在 5173 埠，就填 `5173 → 127.0.0.1 : 5173`，再到本機開 `http://localhost:5173`。
+
+![工具面板](docs/screenshots/tools.png)
+
+## 安全性設計
+
+- 所有 SSH 連線都在 Electron **主程序**處理。介面程序開啟 `contextIsolation` 與 `sandbox`，只能透過 preload 暴露的有限 API 以 ID 操作連線，**拿不到任何密碼**。
+- 密碼、私鑰密碼片語、sudo 密碼只在勾選「記住」時，以 Electron `safeStorage`（作業系統金鑰）加密寫入；無法加密的系統只會保留在記憶體中。
+- 主機金鑰會強制驗證（SHA256 指紋），自己的已知主機清單存在 `known_hosts.json`，也會唯讀參考 OpenSSH 的 `~/.ssh/known_hosts`。
+- 執行 sudo 時使用 `sudo -S -p <自訂提示字串>`，**偵測到提示才送出密碼**，避免密碼被當成指令的輸入。
+- 所有放進遠端指令的路徑都經過單引號跳脫（`shq()`）。
+- AI 的 API Key 另存在 `secrets.json`，以 `safeStorage` 加密。介面只看得到「已儲存／使用環境變數／未設定」等狀態；API 請求由主程序以 Electron `net.fetch` 發出，會套用系統 Proxy 設定。
+- 正式版的介面套用 CSP；外部連結一律用系統瀏覽器開啟。
+
+設定檔位置：Windows `%APPDATA%\YuntechTTY`、macOS `~/Library/Application Support/YuntechTTY`、Linux `~/.config/YuntechTTY`。
+
+## 已知限制
+
+- OpenSSH 預設每條連線最多 10 個通道（`MaxSessions`），終端機分頁、SFTP、背景指令都會占用。分頁很多時，請用右鍵「另開一條新連線」。
+- root 瀏覽模式列目錄需要 GNU `find`（一般 Linux 都有；BusyBox 不支援）。
+- sudoers 設有 `requiretty` 的舊系統，「以 sudo 執行指令」無法使用，請改用 root shell。
+- 尚未支援：本機終端機、遠端轉送（-R）／SOCKS 代理、X11 轉送、分割窗格。
+
+## 開發
+
+```
+src/
+  shared/    主程序與介面共用：型別、IPC API、shell 引號工具、內建代理定義
+  main/      Electron 主程序
+    core/    不依賴 Electron 的核心（SSH 連線、終端機、SFTP、sudo、轉送、代理偵測），可直接用 Node 測試
+    store.ts  設定與加密儲存；prompts.ts 主程序 → 介面對話框；ipc.ts IPC 處理
+  preload/   contextBridge API
+  renderer/  React 介面（zustand 狀態、xterm.js、Monaco）
+tests/       整合測試（vitest）、E2E（Playwright 驅動 Electron）、測試 sshd 建置腳本
+scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
+```
+
+```bash
+npm run typecheck
+bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 32 項測試（含 AI API／紀錄解析）
+npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
+```
+
+詳細架構請見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 授權
+
+MIT

@@ -1,0 +1,138 @@
+import type {
+  ActiveForward,
+  AiKeyStatus,
+  AiRunRequest,
+  TranscriptCursor,
+  TranscriptRead,
+  ConnInfo,
+  FileEntry,
+  FileReadResult,
+  PortForwardSpec,
+  Profile,
+  ProfileInput,
+  PromptKind,
+  PromptRequest,
+  RemoteEnvInfo,
+  Settings,
+  SudoRunEvent,
+  TermExitInfo,
+  TermOpenOptions,
+  TmuxSession,
+  TransferInfo
+} from './types'
+
+type Unsub = () => void
+
+/** preload 透過 contextBridge 暴露給介面的 API（window.api） */
+export interface YtApi {
+  platform: string
+  app: {
+    info(): Promise<{ version: string; platform: string; encryptionAvailable: boolean; userData: string }>
+    openExternal(url: string): Promise<void>
+    knownHosts(): Promise<{ id: string; keyType: string; fingerprint: string; addedAt: number }[]>
+    removeKnownHost(id: string): Promise<void>
+    toggleDevTools(): Promise<void>
+    toggleFullscreen(): Promise<void>
+    zoom(delta: number): Promise<void>
+    setDirtyCount(n: number): void
+  }
+  profiles: {
+    list(): Promise<Profile[]>
+    save(p: ProfileInput): Promise<Profile>
+    remove(id: string): Promise<void>
+    importSshConfig(): Promise<{ added: number; skipped: number }>
+    pickKeyFile(): Promise<string | null>
+  }
+  settings: {
+    get(): Promise<Settings>
+    set(partial: Partial<Settings>): Promise<Settings>
+  }
+  conn: {
+    open(profileId: string, connId: string): Promise<ConnInfo>
+    close(connId: string): Promise<void>
+    list(): Promise<ConnInfo[]>
+    onStatus(cb: (info: ConnInfo) => void): Unsub
+  }
+  term: {
+    open(connId: string, termId: string, opts: TermOpenOptions): Promise<void>
+    write(termId: string, data: string): void
+    resize(termId: string, cols: number, rows: number): void
+    ack(termId: string, bytes: number): void
+    close(termId: string): Promise<void>
+    fill(termId: string, kind: PromptKind): Promise<boolean>
+    onData(cb: (termId: string, data: Uint8Array) => void): Unsub
+    onExit(cb: (termId: string, info: TermExitInfo) => void): Unsub
+    onPrompt(cb: (termId: string, kind: PromptKind | null) => void): Unsub
+  }
+  fs: {
+    list(connId: string, dir: string, sudo?: boolean): Promise<FileEntry[]>
+    read(connId: string, p: string, opts?: { sudo?: boolean; force?: boolean }): Promise<FileReadResult>
+    write(connId: string, p: string, content: string, encoding: string, sudo?: boolean): Promise<{ mtime: number; size: number }>
+    stat(connId: string, p: string): Promise<FileEntry>
+    realpath(connId: string, p: string): Promise<string>
+    mkdir(connId: string, p: string, sudo?: boolean): Promise<void>
+    createFile(connId: string, p: string, sudo?: boolean): Promise<void>
+    rename(connId: string, from: string, to: string, sudo?: boolean): Promise<void>
+    remove(connId: string, paths: string[], sudo?: boolean): Promise<void>
+    chmod(connId: string, p: string, mode: number, opts: { sudo?: boolean; recursive?: boolean }): Promise<void>
+    chown(connId: string, p: string, owner: string, recursive?: boolean): Promise<void>
+  }
+  transfer: {
+    upload(connId: string, localPaths: string[], remoteDir: string, sudo?: boolean): Promise<TransferInfo>
+    pickAndUpload(connId: string, remoteDir: string, kind: 'files' | 'folder', sudo?: boolean): Promise<TransferInfo | null>
+    download(connId: string, remotePaths: string[], sudo?: boolean): Promise<TransferInfo | null>
+    cancel(id: string): Promise<void>
+    onProgress(cb: (t: TransferInfo) => void): Unsub
+    getPathForFile(file: File): string
+  }
+  sudo: {
+    status(connId: string): Promise<{ available: boolean; passwordless: boolean }>
+    setPassword(connId: string, pw: string | null): Promise<void>
+    run(connId: string, runId: string, command: string): Promise<number | null>
+    cancel(runId: string): Promise<void>
+    onRun(cb: (ev: SudoRunEvent) => void): Unsub
+  }
+  exec(connId: string, command: string, timeoutMs?: number): Promise<{ code: number | null; stdout: string; stderr: string }>
+  agents: {
+    detect(connId: string, agents: { id: string; command: string }[]): Promise<RemoteEnvInfo>
+    tmuxList(connId: string): Promise<TmuxSession[]>
+    tmuxKill(connId: string, name: string): Promise<void>
+    /** 把剪貼簿圖片上傳到遠端，回傳遠端路徑；剪貼簿沒有圖片時回傳 null */
+    pasteClipboardImage(connId: string): Promise<string | null>
+    uploadImage(connId: string, data: Uint8Array, ext: string): Promise<string>
+  }
+  ai: {
+    keyStatus(): Promise<AiKeyStatus>
+    setKey(provider: 'anthropic' | 'openai', key: string | null): Promise<AiKeyStatus>
+    /** 執行翻譯或摘要；串流片段透過 onDelta 送達，完成後回傳全文 */
+    run(reqId: string, req: AiRunRequest): Promise<string>
+    cancel(reqId: string): Promise<void>
+    onDelta(cb: (reqId: string, text: string) => void): Unsub
+    transcript(
+      connId: string,
+      q: { agentId: string; cwd?: string; tmuxSession?: string; cursor?: TranscriptCursor | null }
+    ): Promise<TranscriptRead & { cwd: string }>
+    tmuxCapture(connId: string, session: string, lines?: number): Promise<string>
+  }
+  fwd: {
+    list(): Promise<ActiveForward[]>
+    add(connId: string, spec: PortForwardSpec): Promise<void>
+    remove(connId: string, id: string): Promise<void>
+    onChange(cb: (list: ActiveForward[]) => void): Unsub
+  }
+  local: {
+    open(): Promise<{ path: string; result: FileReadResult } | null>
+    read(p: string): Promise<FileReadResult>
+    write(p: string, content: string, encoding: string): Promise<void>
+    saveAs(defaultName: string, content: string, encoding: string): Promise<string | null>
+  }
+  clipboard: {
+    readText(): Promise<string>
+    writeText(t: string): Promise<void>
+    hasImage(): Promise<boolean>
+  }
+  prompts: {
+    onRequest(cb: (req: PromptRequest) => void): Unsub
+    respond(id: string, value: unknown): void
+  }
+}

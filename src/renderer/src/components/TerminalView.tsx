@@ -1,0 +1,519 @@
+import { useEffect, useRef, useState } from 'react'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { WebglAddon } from '@xterm/addon-webgl'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { SearchAddon } from '@xterm/addon-search'
+import { WebLinksAddon } from '@xterm/addon-web-links'
+import {
+  Bot,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  KeyRound,
+  MessageSquareText,
+  Minus,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  X
+} from 'lucide-react'
+import {
+  agentsList,
+  api,
+  connLabel,
+  isMac,
+  reopenTerminal,
+  toast,
+  toastError,
+  updateTerm,
+  useStore,
+  type TerminalTab
+} from '../store'
+import { registerTerm } from '../termRegistry'
+import { XTERM_DARK, XTERM_LIGHT } from '../themes'
+import { AiPanel } from './AiPanel'
+import { Composer } from './Composer'
+
+const SHIFT_ENTER: Record<string, string> = { 'esc-cr': '\x1b\r', lf: '\n', cr: '\r' }
+
+const debugTerms = new Map<string, Terminal>()
+;(window as unknown as { __yt: unknown }).__yt = {
+  text(id?: string): string {
+    const term = id ? debugTerms.get(id) : debugTerms.get(useStore.getState().activeTabId ?? '')
+    if (!term) return ''
+    const b = term.buffer.active
+    const lines: string[] = []
+    for (let i = Math.max(0, b.length - 300); i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '')
+    return lines.join('\n')
+  }
+}
+
+/** 一般終端機與 AI 代理共用的終端機分頁 */
+export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolean }): React.JSX.Element {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
+  const searchRef = useRef<SearchAddon | null>(null)
+  const tabRef = useRef(tab)
+  tabRef.current = tab
+  const settings = useStore((s) => s.settings)
+  const conn = useStore((s) => s.conns[tab.connId])
+  const [fontSize, setFontSize] = useState(settings.termFontSize)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchText, setSearchText] = useState('')
+  const [ready, setReady] = useState(false)
+  const [aiMounted, setAiMounted] = useState(!!tab.aiOpen)
+  useEffect(() => {
+    if (tab.aiOpen) setAiMounted(true)
+  }, [tab.aiOpen])
+
+  const paste = async (): Promise<void> => {
+    const term = termRef.current
+    if (!term || tabRef.current.status !== 'open') return
+    try {
+      const text = await api.clipboard.readText()
+      if (text) {
+        term.paste(text)
+        return
+      }
+      // 剪貼簿是圖片：上傳到遠端並貼上路徑（適合 Claude Code 等代理讀取截圖）
+      const p = await api.agents.pasteClipboardImage(tabRef.current.connId)
+      if (p) {
+        term.paste(p + ' ')
+        toast('已上傳剪貼簿圖片並貼上遠端路徑', 'success')
+      }
+    } catch (e) {
+      toastError(e, '貼上失敗')
+    }
+  }
+
+  const copySelection = (): boolean => {
+    const sel = termRef.current?.getSelection()
+    if (!sel) return false
+    void api.clipboard.writeText(sel)
+    return true
+  }
+
+  // 建立 xterm（每個分頁一次）
+  useEffect(() => {
+    const term = new Terminal({
+      fontFamily: settings.termFontFamily,
+      fontSize: settings.termFontSize,
+      scrollback: settings.termScrollback,
+      cursorStyle: settings.termCursorStyle,
+      cursorBlink: settings.termCursorBlink,
+      theme: settings.theme === 'light' ? XTERM_LIGHT : XTERM_DARK,
+      allowProposedApi: true,
+      macOptionIsMeta: true,
+      rightClickSelectsWord: false,
+      drawBoldTextInBrightColors: false,
+      minimumContrastRatio: 1
+    })
+    const fit = new FitAddon()
+    const search = new SearchAddon()
+    term.loadAddon(fit)
+    term.loadAddon(search)
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    term.loadAddon(
+      new WebLinksAddon((e, uri) => {
+        if (e.ctrlKey || e.metaKey) void api.app.openExternal(uri)
+        else toast('按住 Ctrl（macOS 為 ⌘）再點擊即可開啟連結', 'info')
+      })
+    )
+    term.open(hostRef.current!)
+    try {
+      const webgl = new WebglAddon()
+      webgl.onContextLoss(() => webgl.dispose())
+      term.loadAddon(webgl)
+    } catch {
+      /* 不支援 WebGL 時使用 DOM renderer */
+    }
+    termRef.current = term
+    fitRef.current = fit
+    searchRef.current = search
+    // 除錯／E2E 測試用：讀取終端機緩衝文字（內容本來就顯示在畫面上）
+    debugTerms.set(tab.id, term)
+
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== 'keydown') return true
+      const mod = isMac ? e.metaKey : e.ctrlKey
+      const key = e.key.toLowerCase()
+      // 複製／貼上
+      if (mod && e.shiftKey && key === 'c') {
+        copySelection()
+        return false
+      }
+      if (mod && e.shiftKey && key === 'v') {
+        e.preventDefault()
+        void paste()
+        return false
+      }
+      if (!isMac && e.ctrlKey && !e.shiftKey && !e.altKey && key === 'c' && term.hasSelection()) {
+        copySelection()
+        term.clearSelection()
+        return false
+      }
+      if (!isMac && e.ctrlKey && !e.shiftKey && !e.altKey && key === 'v') {
+        e.preventDefault()
+        void paste()
+        return false
+      }
+      if (isMac && e.metaKey && key === 'v') {
+        e.preventDefault()
+        void paste()
+        return false
+      }
+      // Shift+Enter：送出換行序列，讓 Claude Code 等代理可以多行輸入
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Enter') {
+        api.term.write(tabRef.current.id, SHIFT_ENTER[useStore.getState().settings.shiftEnter] ?? '\r')
+        return false
+      }
+      if (mod && e.shiftKey && key === 'f') {
+        setSearchOpen(true)
+        return false
+      }
+      if (mod && !e.shiftKey && (e.key === '=' || e.key === '+')) {
+        setFontSize((f) => Math.min(32, f + 1))
+        return false
+      }
+      if (mod && !e.shiftKey && e.key === '-') {
+        setFontSize((f) => Math.max(8, f - 1))
+        return false
+      }
+      if (mod && !e.shiftKey && e.key === '0') {
+        setFontSize(useStore.getState().settings.termFontSize)
+        return false
+      }
+      return true
+    })
+
+    const dataSub = term.onData((d) => {
+      const t = tabRef.current
+      if (t.status === 'open') api.term.write(t.id, d)
+      else if (t.status === 'closed' || t.status === 'disconnected' || t.status === 'error') {
+        if (d === '\r' || d.toLowerCase() === 'r') void reopenTerminal(t.id)
+      }
+    })
+    const binSub = term.onBinary((d) => {
+      if (tabRef.current.status === 'open') api.term.write(tabRef.current.id, d)
+    })
+    const resizeSub = term.onResize(({ cols, rows }) => {
+      if (tabRef.current.status === 'open') api.term.resize(tabRef.current.id, cols, rows)
+    })
+    const selSub = term.onSelectionChange(() => {
+      if (useStore.getState().settings.copyOnSelect && term.hasSelection()) copySelection()
+    })
+
+    const unregister = registerTerm(tab.id, {
+      data: (d) => {
+        term.write(d, () => api.term.ack(tabRef.current.id, d.byteLength))
+      },
+      exit: (info) => {
+        const msg =
+          info.reason === 'disconnected'
+            ? '\r\n\x1b[33m[連線已中斷] 按 Enter 或 R 重新連線\x1b[0m\r\n'
+            : `\r\n\x1b[90m[工作階段已結束${info.code != null ? `，結束代碼 ${info.code}` : ''}] 按 Enter 開啟新的 shell\x1b[0m\r\n`
+        term.write(msg)
+      }
+    })
+
+    const el = hostRef.current!
+    const onContext = (e: MouseEvent): void => {
+      e.preventDefault()
+      if (!useStore.getState().settings.rightClickPaste) return
+      if (term.hasSelection()) {
+        copySelection()
+        term.clearSelection()
+        toast('已複製選取內容', 'success')
+      } else void paste()
+    }
+    el.addEventListener('contextmenu', onContext)
+    setReady(true)
+
+    return () => {
+      el.removeEventListener('contextmenu', onContext)
+      unregister()
+      dataSub.dispose()
+      binSub.dispose()
+      resizeSub.dispose()
+      selSub.dispose()
+      debugTerms.delete(tab.id)
+      term.dispose()
+      termRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab.id])
+
+  // 設定變更即時套用
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options.fontFamily = settings.termFontFamily
+    term.options.cursorStyle = settings.termCursorStyle
+    term.options.cursorBlink = settings.termCursorBlink
+    term.options.scrollback = settings.termScrollback
+    term.options.theme = settings.theme === 'light' ? XTERM_LIGHT : XTERM_DARK
+    setFontSize(settings.termFontSize)
+  }, [settings])
+
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return
+    term.options.fontSize = fontSize
+    requestAnimationFrame(() => {
+      try {
+        fitRef.current?.fit()
+      } catch {
+        /* ignore */
+      }
+    })
+  }, [fontSize])
+
+  // 尺寸變化時重新計算行列
+  useEffect(() => {
+    const el = hostRef.current
+    if (!el) return
+    let raf = 0
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        if (el.offsetWidth > 0 && el.offsetHeight > 0) {
+          try {
+            fitRef.current?.fit()
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+    })
+    ro.observe(el)
+    return () => {
+      cancelAnimationFrame(raf)
+      ro.disconnect()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (active && ready) {
+      requestAnimationFrame(() => {
+        try {
+          fitRef.current?.fit()
+        } catch {
+          /* ignore */
+        }
+        if (!document.activeElement?.closest('.composer')) termRef.current?.focus()
+      })
+    }
+  }, [active, ready])
+
+  // 開啟（或重新開啟）遠端 shell
+  useEffect(() => {
+    const term = termRef.current
+    if (!ready || !term || tab.status !== 'pending') return
+    if (!conn || conn.status !== 'connected') {
+      if (conn?.status === 'connecting') return
+      updateTerm(tab.id, { status: 'disconnected' })
+      return
+    }
+    let cancelled = false
+    try {
+      fitRef.current?.fit()
+    } catch {
+      /* ignore */
+    }
+    if (tab.generation > 0) term.write('\r\n\x1b[36m[重新連線中…]\x1b[0m\r\n')
+    api.term
+      .open(tab.connId, tab.id, {
+        cols: term.cols,
+        rows: term.rows,
+        initialCommand: tab.initialCommand,
+        autoSudo: tab.autoSudo
+      })
+      .then(() => {
+        if (!cancelled) updateTerm(tab.id, { status: 'open' })
+      })
+      .catch((e) => {
+        const msg = String((e as Error).message).replace(/^.*?\[\w+\]\s*/, '')
+        term.write(`\r\n\x1b[31m無法開啟終端機：${msg}\x1b[0m\r\n\x1b[90m按 Enter 重試\x1b[0m\r\n`)
+        updateTerm(tab.id, { status: 'error', error: msg })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [ready, tab.status, tab.generation, conn?.status, tab.connId, tab.id, tab.initialCommand, tab.autoSudo])
+
+  const doSearch = (dir: 1 | -1): void => {
+    if (!searchText) return
+    const opts = { caseSensitive: false, decorations: { matchOverviewRuler: '#e8c46b', activeMatchColorOverviewRuler: '#2dd4bf', matchBackground: '#e8c46b55', activeMatchBackground: '#2dd4bf88' } }
+    const ok = dir === 1 ? searchRef.current?.findNext(searchText, opts) : searchRef.current?.findPrevious(searchText, opts)
+    if (!ok) toast('找不到符合的文字', 'info')
+  }
+
+  const fill = async (kind: 'sudo' | 'password'): Promise<void> => {
+    try {
+      await api.term.fill(tab.id, kind)
+    } catch (e) {
+      toastError(e)
+    }
+    termRef.current?.focus()
+  }
+
+  const agent = tab.agentId ? agentsList().find((a) => a.id === tab.agentId) : undefined
+  const offline = tab.status === 'disconnected' || tab.status === 'error' || tab.status === 'closed'
+
+  return (
+    <div className="term-view" style={{ display: active ? 'flex' : 'none' }}>
+      <div className="term-toolbar">
+        <span className="dot" style={{ background: conn?.color || 'var(--accent)' }} />
+        <span className="term-title">{connLabel(conn) || tab.title}</span>
+        {tab.root && (
+          <span className="badge badge-root">
+            <ShieldAlert size={12} /> root
+          </span>
+        )}
+        {agent && (
+          <span className="badge badge-agent">
+            <Bot size={12} /> {agent.name}
+          </span>
+        )}
+        {tab.tmuxSession && <span className="badge" title="斷線後可重新接回">tmux: {tab.tmuxSession}</span>}
+        <span className="spacer" />
+        {offline && (
+          <button className="btn btn-sm btn-primary" onClick={() => reopenTerminal(tab.id)}>
+            <RefreshCw size={13} /> {tab.status === 'closed' ? '開啟新的 shell' : '重新連線'}
+          </button>
+        )}
+        <button
+          className={`icon-btn ${tab.aiOpen ? 'on' : ''}`}
+          title="AI 助理：自動翻譯回覆為繁體中文、AI 摘要"
+          onClick={() => updateTerm(tab.id, { aiOpen: !tab.aiOpen })}
+        >
+          <Sparkles size={15} />
+        </button>
+        <button
+          className={`icon-btn ${tab.composerOpen ? 'on' : ''}`}
+          title="AI 輸入框（適合輸入中文與多行指令）"
+          onClick={() => updateTerm(tab.id, { composerOpen: !tab.composerOpen })}
+        >
+          <MessageSquareText size={15} />
+        </button>
+        <button className="icon-btn" title="填入 sudo 密碼" onClick={() => fill('sudo')} disabled={tab.status !== 'open'}>
+          <KeyRound size={15} />
+        </button>
+        <button className="icon-btn" title={`搜尋（${isMac ? '⌘' : 'Ctrl'}+Shift+F）`} onClick={() => setSearchOpen((v) => !v)}>
+          <Search size={15} />
+        </button>
+        <button className="icon-btn" title="複製選取內容" onClick={() => copySelection() && toast('已複製', 'success')}>
+          <Copy size={15} />
+        </button>
+        <button className="icon-btn" title="縮小字體" onClick={() => setFontSize((f) => Math.max(8, f - 1))}>
+          <Minus size={15} />
+        </button>
+        <span className="font-size">{fontSize}</span>
+        <button className="icon-btn" title="放大字體" onClick={() => setFontSize((f) => Math.min(32, f + 1))}>
+          <Plus size={15} />
+        </button>
+      </div>
+
+      {tab.prompt && tab.status === 'open' && (
+        <div className="prompt-bar">
+          <KeyRound size={15} />
+          <span>{tab.prompt === 'sudo' ? '偵測到 sudo 密碼提示' : '偵測到密碼提示'}</span>
+          <button className="btn btn-sm btn-primary" onClick={() => fill(tab.prompt === 'sudo' ? 'sudo' : 'password')}>
+            {tab.prompt === 'sudo' ? '填入 sudo 密碼' : '輸入密碼…'}
+          </button>
+          {tab.prompt === 'password' && (
+            <button className="btn btn-sm" onClick={() => fill('sudo')}>
+              當作 sudo 密碼填入
+            </button>
+          )}
+          <span className="spacer" />
+          <button className="icon-btn" title="略過" onClick={() => updateTerm(tab.id, { prompt: null })}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {searchOpen && (
+        <div className="search-bar">
+          <Search size={14} />
+          <input
+            autoFocus
+            value={searchText}
+            placeholder="搜尋終端機內容…"
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') doSearch(e.shiftKey ? -1 : 1)
+              if (e.key === 'Escape') {
+                setSearchOpen(false)
+                searchRef.current?.clearDecorations()
+                termRef.current?.focus()
+              }
+            }}
+          />
+          <button className="icon-btn" title="上一個" onClick={() => doSearch(-1)}>
+            <ChevronUp size={14} />
+          </button>
+          <button className="icon-btn" title="下一個" onClick={() => doSearch(1)}>
+            <ChevronDown size={14} />
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => {
+              setSearchOpen(false)
+              searchRef.current?.clearDecorations()
+            }}
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <div className="term-main">
+        <div className="term-host" ref={hostRef} onClick={() => termRef.current?.focus()} />
+        {aiMounted && (
+          <div className="ai-dock" style={{ display: tab.aiOpen ? 'flex' : 'none' }}>
+            <AiPanel
+              tab={tab}
+              getSelection={() => termRef.current?.getSelection() ?? ''}
+              getScreenText={() => {
+                const term = termRef.current
+                if (!term) return ''
+                const b = term.buffer.active
+                const lines: string[] = []
+                for (let i = Math.max(0, b.length - 1500); i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '')
+                return lines.join('\n').replace(/\n{3,}/g, '\n\n')
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {tab.composerOpen && (
+        <Composer
+          tab={tab}
+          agent={agent}
+          send={(text) => {
+            const term = termRef.current
+            if (!term || tab.status !== 'open') {
+              toast('終端機未連線', 'warn')
+              return false
+            }
+            if (text) term.paste(text)
+            setTimeout(() => api.term.write(tab.id, '\r'), text ? 80 : 0)
+            return true
+          }}
+          sendRaw={(seq) => {
+            if (tab.status === 'open') api.term.write(tab.id, seq)
+            termRef.current?.focus()
+          }}
+          focusTerminal={() => termRef.current?.focus()}
+        />
+      )}
+    </div>
+  )
+}

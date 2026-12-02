@@ -1,0 +1,9 @@
+node_modules/
+out/
+release/
+dist/
+test-results*/
+tests/.keys/
+*.log
+.DS_Store
+Thumbs.db

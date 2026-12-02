@@ -1,0 +1,221 @@
+import { useEffect, useState } from 'react'
+import { FolderOpen, X } from 'lucide-react'
+import type { AuthMethod, ProfileInput } from '@shared/types'
+import { api, connect, refreshProfiles, toast, toastError, useStore } from '../store'
+
+const COLORS = ['', '#2dd4bf', '#60a5fa', '#a78bfa', '#f472b6', '#f59e0b', '#ef4444', '#22c55e']
+
+export function ProfileDialog(): React.JSX.Element | null {
+  const { open, profile, preset } = useStore((s) => s.profileEditor)
+  const profiles = useStore((s) => s.profiles)
+  const encryptionAvailable = useStore((s) => s.encryptionAvailable)
+  const [f, setF] = useState<ProfileInput>({ name: '', host: '', port: 22, username: '', auth: 'auto' })
+  const [password, setPassword] = useState('')
+  const [clearPw, setClearPw] = useState(false)
+  const [passphrase, setPassphrase] = useState('')
+  const [sudoPw, setSudoPw] = useState('')
+  const [advanced, setAdvanced] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    const p = profile ?? preset
+    setF({
+      id: profile?.id,
+      name: p?.name ?? '',
+      host: p?.host ?? '',
+      port: p?.port ?? 22,
+      username: p?.username ?? '',
+      auth: p?.auth ?? 'auto',
+      keyPath: p?.keyPath,
+      sudoUseLoginPassword: p?.sudoUseLoginPassword ?? true,
+      remoteDir: p?.remoteDir,
+      startupCommand: p?.startupCommand,
+      color: p?.color,
+      keepaliveSec: p?.keepaliveSec,
+      jumpProfileId: p?.jumpProfileId,
+      group: p?.group,
+      forwards: p?.forwards
+    })
+    setPassword('')
+    setPassphrase('')
+    setSudoPw('')
+    setClearPw(false)
+    setAdvanced(false)
+  }, [open, profile, preset])
+
+  if (!open) return null
+  const close = (): void => useStore.setState({ profileEditor: { open: false } })
+  const upd = (patch: Partial<ProfileInput>): void => setF((x) => ({ ...x, ...patch }))
+
+  const save = async (andConnect: boolean): Promise<void> => {
+    if (!f.host.trim() || !f.username.trim()) return toast('請填寫主機與使用者名稱', 'warn')
+    setBusy(true)
+    try {
+      const input: ProfileInput = {
+        ...f,
+        name: f.name.trim() || `${f.username}@${f.host}`,
+        password: clearPw ? null : password || undefined,
+        passphrase: passphrase || undefined,
+        sudoPassword: sudoPw || undefined
+      }
+      const saved = await api.profiles.save(input)
+      await refreshProfiles()
+      close()
+      if (andConnect) void connect(saved.id)
+    } catch (e) {
+      toastError(e, '儲存失敗')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const auth = f.auth
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div className="modal profile-modal" onKeyDown={(e) => e.key === 'Escape' && close()}>
+        <div className="modal-head">
+          <h3>{profile ? '編輯連線' : '新增連線'}</h3>
+          <button className="icon-btn" onClick={close}>
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body form">
+          <div className="row2">
+            <label className="grow">
+              主機
+              <input autoFocus value={f.host} placeholder="example.yuntech.edu.tw 或 IP" onChange={(e) => upd({ host: e.target.value })} spellCheck={false} />
+            </label>
+            <label className="port">
+              連接埠
+              <input type="number" value={f.port} onChange={(e) => upd({ port: Number(e.target.value) })} />
+            </label>
+          </div>
+          <div className="row2">
+            <label className="grow">
+              使用者
+              <input value={f.username} onChange={(e) => upd({ username: e.target.value })} spellCheck={false} />
+            </label>
+            <label className="grow">
+              名稱（選填）
+              <input value={f.name} placeholder={f.username && f.host ? `${f.username}@${f.host}` : ''} onChange={(e) => upd({ name: e.target.value })} />
+            </label>
+          </div>
+          <label>
+            驗證方式
+            <select value={auth} onChange={(e) => upd({ auth: e.target.value as AuthMethod })}>
+              <option value="auto">自動（SSH Agent → ~/.ssh 預設金鑰 → 密碼）</option>
+              <option value="password">密碼</option>
+              <option value="key">私鑰檔</option>
+              <option value="agent">SSH Agent／Pageant</option>
+            </select>
+          </label>
+          {(auth === 'password' || auth === 'auto') && (
+            <label>
+              密碼{profile?.hasPassword ? '（已儲存，留空則不變）' : '（選填，留空會在連線時詢問）'}
+              <input type="password" value={password} disabled={clearPw} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+              {profile?.hasPassword && (
+                <span className="check">
+                  <input type="checkbox" checked={clearPw} onChange={(e) => setClearPw(e.target.checked)} /> 清除已儲存的密碼
+                </span>
+              )}
+            </label>
+          )}
+          {(auth === 'key' || auth === 'auto') && (
+            <label>
+              私鑰檔{auth === 'auto' ? '（選填）' : ''}
+              <div className="input-btn">
+                <input value={f.keyPath ?? ''} placeholder="~/.ssh/id_ed25519（PuTTY .ppk v3 需先轉換）" onChange={(e) => upd({ keyPath: e.target.value || undefined })} spellCheck={false} />
+                <button
+                  className="btn"
+                  onClick={async () => {
+                    const p = await api.profiles.pickKeyFile()
+                    if (p) upd({ keyPath: p })
+                  }}
+                >
+                  <FolderOpen size={14} /> 瀏覽
+                </button>
+              </div>
+            </label>
+          )}
+          {(auth === 'key' || (auth === 'auto' && f.keyPath)) && (
+            <label>
+              私鑰密碼片語{profile?.hasPassphrase ? '（已儲存）' : '（選填）'}
+              <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="new-password" />
+            </label>
+          )}
+          <div className="color-row">
+            <span>顏色標籤</span>
+            {COLORS.map((c) => (
+              <button
+                key={c || 'none'}
+                className={`swatch ${(f.color ?? '') === c ? 'on' : ''}`}
+                style={{ background: c || 'transparent' }}
+                title={c ? c : '無'}
+                onClick={() => upd({ color: c || undefined })}
+              />
+            ))}
+          </div>
+          <button className="link-btn" onClick={() => setAdvanced((v) => !v)}>
+            {advanced ? '▾ 隱藏進階設定' : '▸ 進階設定（sudo、跳板主機、啟動指令…）'}
+          </button>
+          {advanced && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={f.sudoUseLoginPassword ?? true} onChange={(e) => upd({ sudoUseLoginPassword: e.target.checked })} />
+                sudo 時先自動嘗試登入密碼
+              </label>
+              <label>
+                sudo 密碼{profile?.hasSudoPassword ? '（已儲存）' : '（選填，與登入密碼不同時才需要）'}
+                <input type="password" value={sudoPw} onChange={(e) => setSudoPw(e.target.value)} autoComplete="new-password" />
+              </label>
+              <label>
+                跳板主機（ProxyJump）
+                <select value={f.jumpProfileId ?? ''} onChange={(e) => upd({ jumpProfileId: e.target.value || undefined })}>
+                  <option value="">（不使用）</option>
+                  {profiles
+                    .filter((p) => p.id !== f.id)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                預設遠端目錄
+                <input value={f.remoteDir ?? ''} placeholder="（家目錄）" onChange={(e) => upd({ remoteDir: e.target.value || undefined })} spellCheck={false} />
+              </label>
+              <label>
+                開啟終端機後自動執行
+                <input value={f.startupCommand ?? ''} placeholder="例：cd /srv/app && source .venv/bin/activate" onChange={(e) => upd({ startupCommand: e.target.value || undefined })} spellCheck={false} />
+              </label>
+              <div className="row2">
+                <label className="grow">
+                  群組
+                  <input value={f.group ?? ''} placeholder="例：實驗室、正式機" onChange={(e) => upd({ group: e.target.value || undefined })} />
+                </label>
+                <label className="port">
+                  保活秒數
+                  <input type="number" value={f.keepaliveSec ?? 30} onChange={(e) => upd({ keepaliveSec: Number(e.target.value) || undefined })} />
+                </label>
+              </div>
+            </>
+          )}
+          {!encryptionAvailable && <div className="warn-box">此系統無法使用作業系統金鑰加密（例如 Linux 未安裝 keyring），密碼只會保留到程式關閉為止，不會寫入磁碟。</div>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn" onClick={close}>
+            取消
+          </button>
+          <button className="btn" onClick={() => void save(false)} disabled={busy}>
+            儲存
+          </button>
+          <button className="btn btn-primary" onClick={() => void save(true)} disabled={busy}>
+            儲存並連線
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

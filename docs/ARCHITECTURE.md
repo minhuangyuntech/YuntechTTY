@@ -1,0 +1,160 @@
+# YuntechTTY 架構說明
+
+## 技術選型
+
+| 需求 | 選擇 | 理由 |
+| --- | --- | --- |
+| 跨平台桌面殼 | **Electron** | Windows／macOS／Linux 用同一套程式碼。VS Code、Tabby 都證明它適合做終端機類工具 |
+| SSH／SFTP／轉送 | **ssh2**（純 JavaScript） | 不需編譯原生模組，Windows 使用者 `npm install` 就能跑；原生加速模組是選用的 |
+| 終端機模擬 | **xterm.js** + WebGL、Unicode 11、搜尋、連結外掛 | VS Code 同款，能正確繪製 Claude Code、Codex、pi 等 TUI 與中文全形字 |
+| 編輯器 | **Monaco** | VS Code 編輯器核心，支援上百種語法。worker 由 Vite 打包，離線可用 |
+| 介面 | React 19 + zustand | 元件化、狀態集中，學生好上手 |
+| 建置／打包 | electron-vite + electron-builder | 主程序、preload、介面分開建置，一鍵產出 NSIS、免安裝版、DMG、AppImage、deb |
+
+曾考慮過 Tauri（Rust）。它的安裝檔小，但 Rust 的 SSH 函式庫與 Windows 建置鏈（MSVC）門檻較高，第一版以穩定與可維護為優先。
+
+## 程序與模組
+
+```
+┌──────────────────────── Electron 主程序（Node.js）────────────────────────┐
+│ index.ts      視窗、選單（僅 macOS）、關閉前確認                         │
+│ ipc.ts        IPC handler；錯誤統一轉成 "[CODE] 訊息"                    │
+│ store.ts      profiles.json / settings.json / known_hosts.json + safeStorage │
+│ prompts.ts    PromptBroker：主程序 → 介面的對話框（主機金鑰、密碼、2FA） │
+│ core/ （不依賴 Electron，可直接以 Node 測試）                             │
+│   manager.ts     Core：管理所有連線、終端機、轉送、傳輸                   │
+│   connection.ts  SshConnection：驗證流程、exec、SFTP、sudoExec、跳板      │
+│   terminal.ts    TerminalSession：批次傳送、流量控制、密碼提示偵測        │
+│   files.ts       列目錄（SFTP／sudo find）、讀寫（含 sudo）、刪除保護     │
+│   transfer.ts    上傳／下載（資料夾遞迴、進度、覆寫確認）                 │
+│   remote-env.ts  偵測互動式 PATH、AI 代理、tmux                           │
+│   forward.ts     本機連接埠轉送                                           │
+│   hostkeys.ts    指紋計算、OpenSSH known_hosts（含 hashed）比對           │
+│   encoding.ts    UTF-8／BOM／UTF-16／Big5 解碼與編碼                      │
+└──────────────────────────────────▲─────────────────────────────────────────┘
+                                   │ contextBridge（preload/index.ts，sandbox）
+┌──────────────────────────────────┴──── 介面程序（React）───────────────────┐
+│ store.ts 全域狀態與動作；termRegistry.ts 終端機資料分派                    │
+│ components/ TerminalView、Composer、EditorView、FilesPanel、AgentsPanel、  │
+│             ToolsPanel、SessionsPanel、各種對話框                          │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+共用型別放在 `src/shared/`：`types.ts` 是資料結構，`api.ts` 是 preload API 介面，`shell.ts` 提供 `shq()` 單引號跳脫與 tmux／代理指令組裝，`agents.ts` 是內建代理定義與預設設定。
+
+## 連線與驗證
+
+`SshConnection.connect()` 會先自行建立 TCP（15 秒逾時）；設有跳板時，改用跳板連線的 `forwardOut` 串流，再交給 ssh2。
+
+驗證使用 ssh2 的 `authHandler`：
+1. 第一次先送 `none`，取得伺服器允許的驗證方式（和 OpenSSH 一樣），避免在伺服器只接受金鑰時還詢問密碼。
+2. 接著依序嘗試：SSH Agent（Windows 為 OpenSSH agent 命名管道或 Pageant）→ 指定的私鑰 → 自動模式下的預設私鑰 → 密碼（最多 3 次）→ keyboard-interactive。
+3. 私鑰加密時會詢問密碼片語；PPK v3 會提示改用 PuTTYgen 轉換。
+4. keyboard-interactive 只有一個隱藏的「Password」提示時，會自動代入密碼；其他提示（例如 OTP）則跳出對話框。
+5. 驗證成功後，使用者輸入的登入密碼會留在記憶體，作為 sudo 的預設候選。
+
+主機金鑰驗證由 `hostVerifier` 進行非同步確認：先比對自己的 `known_hosts.json`，再唯讀比對 OpenSSH `known_hosts`（支援 `|1|` 雜湊與萬用字元），都沒有記錄才詢問使用者；金鑰變更時以紅色警告呈現。
+
+## 終端機資料流
+
+```
+遠端 PTY ──ssh2 channel──▶ TerminalSession ──(每 4ms 或 64KB 批次)──▶ webContents.send('term:data')
+                              │  └ 未確認位元組 > 4MB 時 channel.pause()      │
+                              └ StringDecoder + 去 ANSI → 偵測 sudo／密碼提示   ▼
+                                                                    termRegistry → xterm.write(cb → ack)
+```
+
+- 終端機 ID 由介面產生，並先註冊處理器再開啟，避免遺失第一批輸出。
+- 流量控制：介面在 `xterm.write` 的回呼中 ack，主程序在未 ack 量降到 512KB 以下時才 resume，大量輸出（例如 `cat` 大檔）不會讓介面卡死。
+- 初始指令（`sudo -i`、啟動代理）會等 shell 輸出停頓 150ms（最多 2.5 秒）後才送出，畫面上看起來就像使用者自己輸入的。
+
+## sudo 設計
+
+| 情境 | 作法 |
+| --- | --- |
+| root shell | 開新 shell 並送出 `sudo -i`，偵測到提示時自動填入 |
+| 任意終端機出現提示 | 以正規式比對最後一行：`[sudo] … :`（含中文版「的密碼：」）與一般 `password:`，顯示提示列，由使用者按鈕填入 |
+| 填入後是否成功 | 3 秒內看到 `Sorry, try again` 或再次出現提示就判定失敗：清除快取，下次改為詢問 |
+| sudo 執行指令、檔案操作 | `sudo -S -p __YTTY_SUDO_PROMPT__ -- sh -c '<cmd>'`，在 stderr 看到自訂提示字串才寫入密碼；成功後快取密碼 |
+| 以 sudo 寫檔 | 以一般身分透過 SFTP 寫到 `/tmp/.yuntechtty-*`（0600），再 `sudo sh -c 'cat tmp > target'`，**保留目標檔的擁有者與權限**，最後刪除暫存檔 |
+| root 瀏覽 | `sudo find DIR -mindepth 1 -maxdepth 1 -printf …\0` 解析成檔案清單 |
+
+密碼來源依序為：本次快取 → 已儲存的 sudo 密碼 → 登入密碼（可關閉）→ 詢問使用者（可勾選加密儲存）。
+
+## AI 代理
+
+**為什麼要在互動 shell 中啟動？** `ssh exec` 是非互動 shell，不會載入 `.bashrc` 裡的 nvm、`~/.local/bin` 等設定，用 npm 或官方安裝程式裝的 `claude`、`codex`、`pi` 常會找不到。因此：
+
+- **偵測**：先用 `$SHELL -lic` 印出互動式 PATH（8 秒逾時，避免 rc 檔自動開 tmux 而卡住），再加上常見目錄（`~/.local/bin`、`~/.npm-global/bin`、`~/.nvm/versions/node/*/bin`、`~/.bun/bin`…），以 `command -v` 尋找。
+- **啟動**：開一個一般的互動終端機，再把指令打進去，PATH 就與使用者平常登入時一致。
+
+tmux 模式的指令（`shared/shell.ts` 的 `buildAgentCommand`）：
+
+```sh
+tmux has-session -t '=yt-claude-proj' 2>/dev/null && tmux attach -t '=yt-claude-proj' || \
+tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; set-option history-limit 50000 \; send-keys 'claude' Enter
+```
+
+同一行指令也是分頁的「重新開啟指令」：斷線後按「重新連線」，若工作階段還在就接回，不在就重新建立。`=` 前綴讓 tmux 做精確比對，避免名稱前綴相同時接錯。
+
+**AI 輸入框**用一般 `<textarea>`，中文輸入法組字時不會誤送。送出時呼叫 `xterm.paste()`，代理有開 bracketed paste 時會自動包上 `ESC[200~ … ESC[201~`，多行文字就不會被逐行執行；80ms 後再送出 `\r`。貼上或拖放圖片時，會由主程序寫到遠端 `~/.cache/yuntechtty/paste/`，再把路徑插入輸入框，代理就能讀取截圖。
+
+## AI 翻譯與摘要
+
+```
+介面 AiPanel ──ai:transcript──▶ Core.readTranscript ──ssh exec──▶ 遠端 ~/.claude/projects/…/*.jsonl
+     │                                     （每 4 秒增量讀取：只傳回上次位置之後的完整行）
+     └──ai:run(reqId)──▶ AiService ──net.fetch（SSE 串流）──▶ Anthropic／OpenAI 相容 API
+                              └── remote-cli：Core.runRemoteAi ──ssh exec──▶ 遠端 claude -p（stdin 傳入內容）
+                 ◀──ai:delta(reqId, 片段)──
+```
+
+- **取得乾淨的回覆文字**：TUI 畫面有框線、動畫與重繪，很難直接擷取。因此改讀代理自己寫的 JSONL 工作階段紀錄（`core/transcripts.ts`）。
+  - 尋找紀錄檔：Claude Code 依工作目錄編碼的資料夾名稱比對；Codex、pi 則比對檔案開頭記錄的 `cwd`。
+  - 已知工作目錄卻找不到符合的紀錄時，回傳「沒有紀錄」，不會誤讀其他專案。
+  - 解析採寬鬆的通用規則：`message.role`、`payload.type=message`／`agent_message`，以及 `content` 陣列中的 `text`、`output_text`。會排除工具呼叫、子代理（sidechain）與 `<system-reminder>` 這類系統注入內容，相同內容的重複紀錄會合併。
+- **增量讀取**：游標記錄檔案路徑與位元組位置，每次只讀新的完整行；最後不完整的一行留到下次讀。換到新的紀錄檔時，只翻譯最近一則，避免一次翻譯大量舊內容。
+- **畫面來源**：非代理分頁使用 xterm 緩衝內容；tmux 分頁則用 `tmux capture-pane -p -J`，連同捲動歷史一起擷取。
+- **提示詞**（`core/ai.ts`）：
+  - 翻譯：要求台灣繁體中文用語，保留 Markdown、程式碼、路徑、指令與錯誤訊息原文，只輸出譯文。
+  - 摘要：固定「目標／已完成／目前狀態／待辦與下一步／需要你注意或決定的事」五段，並要求不得捏造。
+  - 長內容會截斷：翻譯保留開頭，摘要保留最近的內容。
+- **API Key**：存在 `secrets.json`，以 `safeStorage` 加密；無法加密時只留在記憶體。沒有設定時會讀取環境變數 `ANTHROPIC_API_KEY`／`OPENAI_API_KEY`。
+- **錯誤處理**：401／403、404、429 都會轉成中文說明（金鑰錯誤、模型或端點不存在、額度不足）。本機的 Ollama、LM Studio 不需要金鑰。
+
+## 安全性重點
+
+- 介面程序開啟 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`；正式版加上 CSP；`will-navigate` 一律阻擋；外部連結只允許 http(s)，並以系統瀏覽器開啟。
+- Windows／Linux 不設原生選單，避免 Ctrl+C、Ctrl+R、Alt 等加速鍵攔截終端機輸入（例如 Ctrl+R 若觸發重新載入，會讓介面狀態全部消失）。
+- 所有遠端指令中的使用者字串都經過 `shq()`；刪除操作拒絕系統目錄與家目錄本身。
+
+## 打包與啟動
+
+- `electron-builder.config.cjs` 的 `electronDist` hook：打包本機同平台、同架構時，直接使用 `node_modules/electron/dist`，避免再從 GitHub 下載 Electron 而逾時；`afterPack` 會移除隨附的 `default_app.asar`。
+- `start.bat`／`start.sh` 呼叫 `scripts/start.mjs`，啟動前依序處理：
+  1. 檢查 Node 版本。
+  2. 缺少相依套件時執行 `npm install`；Electron 執行檔不見時補下載。
+  3. 原始碼比建置結果新時才重新建置。
+  4. 以 detached 方式啟動程式，命令視窗關閉也不影響。
+
+## 測試
+
+- `tests/ai.test.ts`：以假的 HTTP 伺服器驗證 Anthropic 與 OpenAI 的 SSE 串流（含事件被切成兩段送達）、標頭與請求內容、錯誤訊息，以及三家代理紀錄格式的解析與增量讀取。
+- `tests/core.test.ts`（vitest）：對真實 sshd 執行 26 項整合測試，涵蓋：
+  - 驗證：密碼、加密私鑰、重試、取消、主機金鑰變更、跳板、keyboard-interactive
+  - 終端機：初始指令、resize、sudo 提示偵測與填入、root shell
+  - sudoExec 與串流執行
+  - 檔案：Big5 讀寫、EACCES 改用 sudo（並驗證保留 root 644）、各項檔案操作與刪除保護、資料夾上下傳、sudo 下載
+  - AI 代理與 tmux：PATH 偵測、tmux 啟動與接回
+  - 連接埠轉送、圖片上傳、斷線事件
+  - 遠端紀錄的增量讀取與 cwd 比對（含前綴相同的目錄不得誤判）、tmux 畫面擷取、遠端 `claude -p`
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中填入 API Key 並測試 → 自動翻譯 Claude Code 新回覆 → AI 摘要 → 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic API），每一步都會截圖。
+- `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd（2222 密碼／金鑰、2223 僅 kbd-interactive）、假代理與加密金鑰，CI 也使用它。
+
+## 未來規劃
+
+- 本機終端機（node-pty）、分割窗格、廣播輸入
+- 遠端轉送（-R）、SOCKS 動態轉送、X11
+- 同一主機自動開第二條連線，突破 MaxSessions 限制
+- 代理工作階段清單（顯示目前模型、token 用量等，需各代理提供 API）
+- 英文介面（i18n）

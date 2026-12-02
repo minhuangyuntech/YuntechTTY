@@ -1,0 +1,174 @@
+import * as path from 'node:path'
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { AiService } from './ai-service'
+import { Core } from './core/manager'
+import { registerIpc } from './ipc'
+import { PromptBroker } from './prompts'
+import { readOpenSshKnownHosts } from './sshconfig'
+import { Store } from './store'
+
+// 測試或攜帶版可用 YT_USER_DATA 指定資料夾
+if (process.env.YT_USER_DATA) app.setPath('userData', process.env.YT_USER_DATA)
+
+let win: BrowserWindow | null = null
+let dirtyCount = 0
+ipcMain.on('app:dirty', (_e, n: number) => (dirtyCount = Number(n) || 0))
+const getWin = (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null)
+const send = (channel: string, ...args: unknown[]): void => {
+  const w = getWin()
+  if (w) w.webContents.send(channel, ...args)
+}
+
+/**
+ * macOS 需要原生選單才能讓 Cmd+C/V/Q 正常運作；Windows/Linux 則不設選單，
+ * 避免選單快速鍵（Ctrl+C、Ctrl+R、Alt…）攔截終端機按鍵，改由介面自行處理快捷鍵。
+ */
+function buildMenu(): void {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null)
+    return
+  }
+  const template: MenuItemConstructorOptions[] = [
+    { role: 'appMenu' },
+    {
+      label: '檔案',
+      submenu: [
+        { label: '新增連線…', accelerator: 'Cmd+Shift+N', click: () => send('menu', 'new-profile') },
+        { label: '開啟本機檔案…', accelerator: 'Cmd+Shift+O', click: () => send('menu', 'open-local') },
+        { type: 'separator' },
+        { label: '設定…', accelerator: 'Cmd+,', click: () => send('menu', 'settings') },
+        { type: 'separator' },
+        { role: 'close', label: '關閉視窗' }
+      ]
+    },
+    {
+      label: '編輯',
+      submenu: [
+        { role: 'undo', label: '復原' },
+        { role: 'redo', label: '重做' },
+        { type: 'separator' },
+        { role: 'cut', label: '剪下' },
+        { role: 'copy', label: '複製' },
+        { role: 'paste', label: '貼上' },
+        { role: 'selectAll', label: '全選' }
+      ]
+    },
+    {
+      label: '檢視',
+      submenu: [
+        { role: 'resetZoom', label: '介面縮放還原' },
+        { role: 'zoomIn', label: '放大介面' },
+        { role: 'zoomOut', label: '縮小介面' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: '全螢幕' },
+        { role: 'toggleDevTools', label: '開發人員工具' }
+      ]
+    },
+    { role: 'windowMenu', label: '視窗' }
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function createWindow(core: Core, prompts: PromptBroker): void {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 960,
+    minHeight: 600,
+    show: false,
+    title: 'YuntechTTY',
+    backgroundColor: '#16181d',
+    icon: path.join(__dirname, '../../resources/icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  })
+  win.once('ready-to-show', () => win?.show())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    const dev = process.env.ELECTRON_RENDERER_URL
+    if (!(dev && url.startsWith(dev))) e.preventDefault()
+  })
+  // 重新載入時取消掛著的對話框
+  win.webContents.on('did-start-loading', () => prompts.cancelAll())
+  win.on('close', (e) => {
+    const active = core.listConnections().filter((c) => c.status === 'connected').length
+    if ((active > 0 || dirtyCount > 0) && !process.env.YT_NO_CONFIRM_QUIT) {
+      const parts: string[] = []
+      if (dirtyCount > 0) parts.push(`${dirtyCount} 個檔案尚未儲存`)
+      if (active > 0) parts.push(`仍有 ${active} 條 SSH 連線`)
+      const r = dialog.showMessageBoxSync(win!, {
+        type: dirtyCount > 0 ? 'warning' : 'question',
+        buttons: ['結束', '取消'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'YuntechTTY',
+        message: `${parts.join('，')}，確定要結束嗎？`,
+        detail: '在 tmux 中執行的 AI 代理會繼續在遠端執行，下次可重新接回。'
+      })
+      if (r !== 0) e.preventDefault()
+    }
+  })
+  win.on('closed', () => {
+    win = null
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(path.join(__dirname, '../renderer/index.html'))
+}
+
+if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (win) {
+      if (win.isMinimized()) win.restore()
+      win.focus()
+    }
+  })
+
+  app.whenReady().then(() => {
+    app.setAppUserModelId('tw.edu.yuntech.yuntechtty')
+    const store = new Store(app.getPath('userData'))
+    const prompts = new PromptBroker(getWin)
+    const core = new Core(
+      {
+        connStatus: (info) => send('conn:status', info),
+        termData: (id, data) => send('term:data', id, data),
+        termExit: (id, info) => send('term:exit', id, info),
+        termPrompt: (id, kind) => send('term:prompt', id, kind),
+        transfer: (t) => send('transfer', t),
+        forwards: (list) => send('fwd:list', list),
+        sudoRun: (ev) => send('sudo:run', ev)
+      },
+      {
+        ui: prompts,
+        knownHosts: store,
+        profiles: {
+          resolve: (id) => store.resolve(id),
+          remember: (id, kind, value) => store.remember(id, kind, value),
+          touch: (id) => store.touch(id)
+        },
+        readOpenSshKnownHosts,
+        fallbackEncoding: () => store.settings.fallbackEncoding
+      }
+    )
+    registerIpc({ core, store, prompts, getWin, ai: new AiService(store, core, send) })
+    buildMenu()
+    createWindow(core, prompts)
+    app.on('before-quit', () => core.closeAll())
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(core, prompts)
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit()
+  })
+}

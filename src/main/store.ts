@@ -1,0 +1,234 @@
+import { randomUUID } from 'node:crypto'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import { safeStorage } from 'electron'
+import { DEFAULT_SETTINGS } from '@shared/agents'
+import type { Profile, ProfileInput, Settings } from '@shared/types'
+import type { KnownHostEntry, KnownHostsStore } from './core/connection'
+import type { ResolvedProfile } from './core/manager'
+
+interface ProfileRecord extends Omit<Profile, 'hasPassword' | 'hasPassphrase' | 'hasSudoPassword'> {
+  passwordEnc?: string
+  passphraseEnc?: string
+  sudoPasswordEnc?: string
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as T
+  } catch {
+    return fallback
+  }
+}
+
+function writeJson(file: string, data: unknown): void {
+  const tmp = file + '.tmp'
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 })
+  fs.renameSync(tmp, file)
+}
+
+/** 本機設定儲存：profiles.json、settings.json、known_hosts.json（皆在 userData 資料夾） */
+export class Store implements KnownHostsStore {
+  private profiles: ProfileRecord[]
+  settings: Settings
+  private known: Record<string, KnownHostEntry>
+  /** AI API Key（加密）存放於 secrets.json，與一般設定分開 */
+  private aiKeys: Record<string, string>
+  private aiKeysMem: Record<string, string> = {}
+  /** 無法加密儲存時，密碼只保留在記憶體（本次執行有效） */
+  private sessionSecrets = new Map<string, { password?: string; passphrase?: string; sudo?: string }>()
+
+  constructor(private dir: string) {
+    fs.mkdirSync(dir, { recursive: true })
+    this.profiles = readJson<ProfileRecord[]>(this.file('profiles.json'), [])
+    const saved = readJson<Partial<Settings>>(this.file('settings.json'), {})
+    this.settings = { ...DEFAULT_SETTINGS, ...saved, ai: { ...DEFAULT_SETTINGS.ai, ...(saved.ai ?? {}) } }
+    this.aiKeys = readJson<Record<string, string>>(this.file('secrets.json'), {})
+    this.known = readJson<Record<string, KnownHostEntry>>(this.file('known_hosts.json'), {})
+  }
+
+  private file(name: string): string {
+    return path.join(this.dir, name)
+  }
+
+  get encryptionAvailable(): boolean {
+    try {
+      return safeStorage.isEncryptionAvailable()
+    } catch {
+      return false
+    }
+  }
+
+  private enc(v: string): string | undefined {
+    if (!this.encryptionAvailable) return undefined
+    return safeStorage.encryptString(v).toString('base64')
+  }
+
+  private dec(v?: string): string | undefined {
+    if (!v) return undefined
+    try {
+      return safeStorage.decryptString(Buffer.from(v, 'base64'))
+    } catch {
+      return undefined
+    }
+  }
+
+  // ---------- known hosts ----------
+  get(id: string): KnownHostEntry | undefined {
+    return this.known[id]
+  }
+  set(id: string, v: KnownHostEntry): void {
+    this.known[id] = v
+    writeJson(this.file('known_hosts.json'), this.known)
+  }
+  listKnownHosts(): (KnownHostEntry & { id: string })[] {
+    return Object.entries(this.known).map(([id, v]) => ({ id, ...v }))
+  }
+  removeKnownHost(id: string): void {
+    delete this.known[id]
+    writeJson(this.file('known_hosts.json'), this.known)
+  }
+
+  // ---------- settings ----------
+  setSettings(partial: Partial<Settings>): Settings {
+    this.settings = { ...this.settings, ...partial, ai: { ...this.settings.ai, ...(partial.ai ?? {}) } }
+    writeJson(this.file('settings.json'), this.settings)
+    return this.settings
+  }
+
+  // ---------- AI API keys ----------
+  /** 取得 API Key：介面設定（加密）優先，其次是環境變數 */
+  getAiKey(provider: 'anthropic' | 'openai'): { key?: string; source: 'saved' | 'env' | 'none' } {
+    const saved = this.dec(this.aiKeys[provider]) ?? this.aiKeysMem[provider]
+    if (saved) return { key: saved, source: 'saved' }
+    const env = provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY
+    if (env) return { key: env, source: 'env' }
+    return { source: 'none' }
+  }
+
+  setAiKey(provider: 'anthropic' | 'openai', key: string | null): void {
+    delete this.aiKeys[provider]
+    delete this.aiKeysMem[provider]
+    if (key) {
+      const e = this.enc(key.trim())
+      if (e) this.aiKeys[provider] = e
+      else this.aiKeysMem[provider] = key.trim()
+    }
+    writeJson(this.file('secrets.json'), this.aiKeys)
+  }
+
+  // ---------- profiles ----------
+  private toPublic(r: ProfileRecord): Profile {
+    const { passwordEnc, passphraseEnc, sudoPasswordEnc, ...rest } = r
+    return { ...rest, hasPassword: !!passwordEnc, hasPassphrase: !!passphraseEnc, hasSudoPassword: !!sudoPasswordEnc }
+  }
+
+  private saveProfiles(): void {
+    writeJson(this.file('profiles.json'), this.profiles)
+  }
+
+  listProfiles(): Profile[] {
+    return this.profiles.map((p) => this.toPublic(p))
+  }
+
+  upsertProfile(input: ProfileInput): Profile {
+    const existing = input.id ? this.profiles.find((p) => p.id === input.id) : undefined
+    const rec: ProfileRecord = existing ?? {
+      id: randomUUID(),
+      name: input.name,
+      host: input.host,
+      port: input.port,
+      username: input.username,
+      auth: input.auth,
+      sudoUseLoginPassword: true,
+      createdAt: Date.now()
+    }
+    // 只接受 ProfileInput 的欄位，避免介面傳來的衍生欄位（hasPassword 等）寫進檔案
+    const { password, passphrase, sudoPassword, id: _id, ...fields } = input as ProfileInput & Record<string, unknown>
+    for (const k of ['hasPassword', 'hasPassphrase', 'hasSudoPassword', 'createdAt', 'lastUsedAt']) delete (fields as Record<string, unknown>)[k]
+    Object.assign(rec, fields)
+    rec.name = (input.name || `${input.username}@${input.host}`).trim()
+    rec.host = input.host.trim()
+    rec.username = input.username.trim()
+    rec.port = Number(input.port) || 22
+    rec.sudoUseLoginPassword = input.sudoUseLoginPassword ?? rec.sudoUseLoginPassword ?? true
+    const applySecret = (key: 'passwordEnc' | 'passphraseEnc' | 'sudoPasswordEnc', v: string | null | undefined): void => {
+      if (v === null || v === '') delete rec[key]
+      else if (typeof v === 'string') {
+        const e = this.enc(v)
+        if (e) rec[key] = e
+      }
+    }
+    applySecret('passwordEnc', password)
+    applySecret('passphraseEnc', passphrase)
+    applySecret('sudoPasswordEnc', sudoPassword)
+    if (!this.encryptionAvailable) {
+      const mem = this.sessionSecrets.get(rec.id) ?? {}
+      if (password !== undefined) mem.password = password || undefined
+      if (passphrase !== undefined) mem.passphrase = passphrase || undefined
+      if (sudoPassword !== undefined) mem.sudo = sudoPassword || undefined
+      this.sessionSecrets.set(rec.id, mem)
+    }
+    if (!existing) this.profiles.push(rec)
+    this.saveProfiles()
+    return this.toPublic(rec)
+  }
+
+  deleteProfile(id: string): void {
+    this.profiles = this.profiles.filter((p) => p.id !== id)
+    for (const p of this.profiles) if (p.jumpProfileId === id) delete p.jumpProfileId
+    this.saveProfiles()
+  }
+
+  findByName(name: string): Profile | undefined {
+    const r = this.profiles.find((p) => p.name === name)
+    return r && this.toPublic(r)
+  }
+
+  resolve(id: string, depth = 0): ResolvedProfile | null {
+    const r = this.profiles.find((p) => p.id === id)
+    if (!r) return null
+    const jump = r.jumpProfileId && depth < 3 ? this.resolve(r.jumpProfileId, depth + 1) : null
+    const mem = this.sessionSecrets.get(r.id) ?? {}
+    return {
+      profileId: r.id,
+      title: r.name,
+      host: r.host,
+      port: r.port,
+      username: r.username,
+      auth: r.auth,
+      keyPath: r.keyPath,
+      password: this.dec(r.passwordEnc) ?? mem.password,
+      passphrase: this.dec(r.passphraseEnc) ?? mem.passphrase,
+      sudoPassword: this.dec(r.sudoPasswordEnc) ?? mem.sudo,
+      sudoUseLoginPassword: r.sudoUseLoginPassword ?? true,
+      keepaliveSec: r.keepaliveSec,
+      jump: jump ?? undefined,
+      color: r.color,
+      forwards: r.forwards
+    }
+  }
+
+  remember(id: string, kind: 'password' | 'passphrase' | 'sudo', value: string): void {
+    const r = this.profiles.find((p) => p.id === id)
+    if (!r) return
+    const e = this.enc(value)
+    if (!e) {
+      const mem = this.sessionSecrets.get(id) ?? {}
+      mem[kind] = value
+      this.sessionSecrets.set(id, mem)
+      return
+    }
+    if (kind === 'password') r.passwordEnc = e
+    else if (kind === 'passphrase') r.passphraseEnc = e
+    else r.sudoPasswordEnc = e
+    this.saveProfiles()
+  }
+
+  touch(id: string): void {
+    const r = this.profiles.find((p) => p.id === id)
+    if (!r) return
+    r.lastUsedAt = Date.now()
+    this.saveProfiles()
+  }
+}
