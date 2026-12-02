@@ -56,6 +56,8 @@ function buildMenu(): void {
     {
       label: '檢視',
       submenu: [
+        { label: '指令助手', accelerator: 'Cmd+5', click: () => send('menu', 'panel:commands') },
+        { type: 'separator' },
         { role: 'resetZoom', label: '介面縮放還原' },
         { role: 'zoomIn', label: '放大介面' },
         { role: 'zoomOut', label: '縮小介面' },

@@ -236,7 +236,8 @@ export interface ActiveForward extends PortForwardSpec {
 }
 
 export type AiProvider = 'anthropic' | 'openai' | 'remote-cli'
-export type AiTask = 'translate' | 'summary'
+/** translate／summary：AI 助理；suggest／explain／doc／error：指令助手 */
+export type AiTask = 'translate' | 'summary' | 'suggest' | 'explain' | 'doc' | 'error'
 
 export interface AiSettings {
   /** anthropic：Claude API；openai：OpenAI 相容 API（OpenAI、Gemini、OpenRouter、Ollama…）；remote-cli：遠端 claude -p */
@@ -261,6 +262,12 @@ export interface AiRunRequest {
   text: string
   /** remote-cli 模式要在哪條連線上執行 */
   connId?: string
+}
+
+export interface CommandDoc {
+  query: string
+  source: 'man' | 'help' | 'builtin' | 'pydoc'
+  text: string
 }
 
 export interface TranscriptMessage {

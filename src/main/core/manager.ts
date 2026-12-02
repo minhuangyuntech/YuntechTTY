@@ -13,6 +13,7 @@ import type {
   TermExitInfo,
   TermOpenOptions,
   TmuxSession,
+  CommandDoc,
   TranscriptCursor,
   TranscriptRead,
   TransferInfo
@@ -23,6 +24,8 @@ import * as files from './files'
 import { LocalForward } from './forward'
 import { detectRemoteEnv, interactivePath, killTmux, listTmux } from './remote-env'
 import { readTranscript, tmuxCapture, tmuxCwd } from './transcripts'
+import { commandContext, commandHelp } from './cmdhelp'
+import type { CmdLang } from '@shared/cmd'
 import { TerminalSession } from './terminal'
 import { Transfers } from './transfer'
 
@@ -399,6 +402,22 @@ export class Core {
       throw new YtError('AI_REMOTE', err.slice(0, 600) || `遠端指令結束代碼 ${r.code}`)
     }
     return out.trim()
+  }
+
+  // ---------- 指令助手 ----------
+
+  commandHelp(connId: string, query: string, lang: CmdLang): Promise<CommandDoc> {
+    return commandHelp(this.conn(connId), query, lang)
+  }
+
+  private contextCache = new Map<string, { at: number; text: string }>()
+
+  async commandContext(connId: string): Promise<string> {
+    const c = this.contextCache.get(connId)
+    if (c && Date.now() - c.at < 10 * 60_000) return c.text
+    const text = await commandContext(this.conn(connId))
+    this.contextCache.set(connId, { at: Date.now(), text })
+    return text
   }
 
   // ---------- forwards ----------

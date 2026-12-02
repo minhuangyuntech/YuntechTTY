@@ -208,6 +208,8 @@ export function registerIpc(deps: {
     (c: string, q: { agentId: string; cwd?: string; tmuxSession?: string; cursor?: TranscriptCursor | null }) =>
       core.readTranscript(c, q)
   )
+  handle('cmd:help', (c: string, q: string, lang: 'linux' | 'python') => core.commandHelp(c, q, lang))
+  handle('cmd:context', (c: string) => core.commandContext(c))
   handle('ai:tmuxCapture', (c: string, session: string, lines?: number) => core.tmuxCapture(c, session, lines))
 
   // ---------- forwards ----------

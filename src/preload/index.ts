@@ -94,6 +94,10 @@ const api: YtApi = {
     transcript: (c, q) => inv('ai:transcript', c, q),
     tmuxCapture: (c, s, n) => inv('ai:tmuxCapture', c, s, n)
   },
+  cmd: {
+    help: (c, q, l) => inv('cmd:help', c, q, l),
+    context: (c) => inv('cmd:context', c)
+  },
   fwd: {
     list: () => inv('fwd:list'),
     add: (c, s) => inv('fwd:add', c, s),

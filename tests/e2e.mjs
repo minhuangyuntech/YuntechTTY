@@ -28,10 +28,23 @@ const aiServer = http.createServer((req, res) => {
       res.writeHead(401, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))
     }
-    const isSummary = String(body.system).includes('摘要')
-    const text = isSummary
+    const sys = String(body.system)
+    const isSummary = sys.includes('工作階段紀錄')
+    let special = null
+    if (sys.includes('"commands"'))
+      special = JSON.stringify({
+        commands: [
+          { title: '列出大於 100MB 的檔案', command: 'find /var/log -type f -size +100M -exec ls -lh {} +', kind: 'shell', explanation: '- `-size +100M`：大於 100MB\n- `-exec ls -lh {} +`：顯示大小', risk: 'safe', sudo: false },
+          { title: '直接刪除（請先確認）', command: 'sudo find /var/log -type f -size +100M -delete', kind: 'shell', explanation: '會**永久刪除**找到的檔案', risk: 'caution', sudo: true }
+        ],
+        notes: '建議先執行第一個指令確認清單。'
+      })
+    else if (sys.includes('一句話說明')) special = '## 一句話說明\n把 src 壓縮成 a.tar.gz，並排除 node_modules。\n## 相關範例\n```bash\ntar -tzvf a.tar.gz\n```'
+    else if (sys.includes('說明文件')) special = '## 用途\n封存與壓縮檔案。\n## 常見範例\n```bash\ntar -czvf out.tar.gz dir/\n```'
+    else if (sys.includes('終端機最近的輸出')) special = '## 發生什麼事\n找不到指令。\n## 建議解決步驟\n```bash\nsudo apt install foo\n```'
+    const text = special ?? (isSummary
       ? '## 目標\n- 重構 `src/auth.ts`\n## 已完成\n- 新增單元測試\n## 目前狀態\n- 測試全數通過\n## 待辦與下一步\n- 更新文件\n## 需要你注意或決定的事\n- 無'
-      : '代理已完成 `src/auth.ts` 的重構，42 項測試全部通過。'
+      : '代理已完成 `src/auth.ts` 的重構，42 項測試全部通過。')
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const parts = text.match(/[\s\S]{1,8}/g)
     let i = 0
@@ -250,6 +263,56 @@ try {
     await sleep(400)
     await shot('21-ai-summary')
     if (!aiCalls.every((c) => c.key === 'sk-ant-e2e' && c.model === 'claude-haiku-5-5')) throw new Error('unexpected AI calls ' + JSON.stringify(aiCalls))
+  })
+
+  await step('指令助手：用中文產生 Linux 指令並插入終端機', async () => {
+    await win.locator('.tab', { hasText: '實驗室測試機' }).click()
+    // 這個分頁在先前的斷線測試中被中斷，先重新連線
+    await win.locator('.term-view:visible .term-toolbar .btn-primary').click()
+    await waitTerm(/重新連線中[\s\S]*ytuser@vm/)
+    await win.keyboard.press('Control+5')
+    const p = win.locator('.cmd-panel')
+    await p.waitFor()
+    await p.locator('.cmd-tabs button', { hasText: '建議' }).click()
+    await p.locator('textarea.cmd-ask').fill('找出 /var/log 中超過 100MB 的檔案')
+    await p.getByRole('button', { name: /產生指令/ }).click()
+    await p.locator('.cmd-card .risk-badge.caution').first().waitFor({ timeout: 20000 })
+    await shot('22-cmd-suggest')
+    await p.locator('.cmd-card').first().getByRole('button', { name: /插入/ }).click()
+    await waitTerm(/find \/var\/log -type f -size \+100M -exec ls -lh/)
+    await win.keyboard.press('Control+c')
+    // 有風險的指令要先確認
+    await p.locator('.cmd-card').nth(1).getByRole('button', { name: /執行/ }).click()
+    await win.locator('.modal', { hasText: '執行前請確認' }).waitFor()
+    await shot('23-cmd-confirm')
+    await win.locator('.modal').getByRole('button', { name: '取消' }).click()
+  })
+
+  await step('指令助手：解釋指令、查詢遠端文件、Python pydoc、速查', async () => {
+    const p = win.locator('.cmd-panel')
+    await p.locator('.cmd-tabs button', { hasText: '解釋' }).click()
+    await p.locator('textarea.cmd-ask').fill('tar -czvf a.tar.gz --exclude=node_modules src')
+    await p.locator('.cmd-section .btn-primary', { hasText: '解釋' }).click()
+    await p.locator('.md-code-wrap').first().waitFor({ timeout: 20000 })
+    await p.locator('.cmd-tabs button', { hasText: '文件' }).click()
+    await p.locator('.cmd-section input').fill('tar')
+    await p.getByRole('button', { name: /查詢/ }).click()
+    await p.locator('.doc-text').waitFor({ timeout: 20000 })
+    await p.getByRole('button', { name: /AI 中文重點整理/ }).click()
+    await p.locator('.cmd-card .md-h2', { hasText: '用途' }).waitFor({ timeout: 20000 })
+    await shot('24-cmd-doc')
+    await p.locator('.seg button', { hasText: 'Python' }).click()
+    await p.locator('.cmd-section input').fill('json.dumps')
+    await p.getByRole('button', { name: /查詢/ }).click()
+    await p.locator('.chip', { hasText: 'pydoc' }).waitFor({ timeout: 20000 })
+    await p.locator('.cmd-tabs button', { hasText: '速查' }).click()
+    await p.locator('.seg button', { hasText: 'Linux' }).click()
+    await p.locator('.cmd-section input').fill('port')
+    await p.locator('.cheat-row', { hasText: 'ss -tlnp' }).hover()
+    await p.locator('.cheat-row', { hasText: 'ss -tlnp' }).locator('button[title^="插入"]').click()
+    await waitTerm(/ss -tlnp/)
+    await shot('25-cmd-cheat')
+    await win.keyboard.press('Control+c')
   })
 
   await step('設定與淺色主題', async () => {

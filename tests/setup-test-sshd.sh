@@ -63,7 +63,11 @@ sudo bash -c "grep -qF '$(cat "$KEYDIR/id_ed25519.pub")' /home/ytuser/.ssh/autho
 sudo chown ytuser:ytuser /home/ytuser/.ssh/authorized_keys && sudo chmod 600 /home/ytuser/.ssh/authorized_keys
 
 sudo bash -c 'echo "root secret" > /root/secret.txt; chmod 600 /root/secret.txt; printf "key=value\n" > /etc/yt-test.conf; chmod 644 /etc/yt-test.conf'
-(curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18080/ ) || (cd /tmp && nohup python3 -m http.server 18080 --bind 127.0.0.1 >/tmp/yt-http.log 2>&1 &)
+if ! curl -s -o /dev/null --noproxy '*' http://127.0.0.1:18080/; then
+  # 用 exec 並導開所有輸出，背景程式才不會占住呼叫端的管線
+  (cd /tmp && exec nohup python3 -m http.server 18080 --bind 127.0.0.1 </dev/null >/tmp/yt-http.log 2>&1) >/dev/null 2>&1 &
+  sleep 1
+fi
 
 echo "測試環境就緒。執行："
 echo "  YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 YT_TEST_KEY=$KEYDIR/id_ed25519 npm test"

@@ -15,24 +15,37 @@ const isWin = process.platform === 'win32'
 const npm = isWin ? 'npm.cmd' : 'npm'
 const log = (m) => console.log(`[YuntechTTY] ${m}`)
 
-function run(cmd, cmdArgs) {
-  const r = spawnSync(cmd, cmdArgs, { stdio: 'inherit', shell: isWin })
+/** 執行 npm（Windows 的 npm.cmd 必須透過 shell 執行） */
+function runNpm(npmArgs) {
+  const r = spawnSync(npm, npmArgs, { stdio: 'inherit', shell: isWin })
   if (r.status !== 0) {
-    log(`執行失敗：${cmd} ${cmdArgs.join(' ')}`)
+    log(`執行失敗：npm ${npmArgs.join(' ')}`)
     process.exit(r.status ?? 1)
   }
 }
 
-const [major] = process.versions.node.split('.').map(Number)
-if (major < 20) {
-  log(`需要 Node.js 20 以上（目前為 ${process.version}），請到 https://nodejs.org/ 安裝 22 LTS。`)
+/** 執行 Node 腳本：不透過 shell，路徑含空白（C:\\Program Files\\…）也不會被切斷 */
+function runNode(nodeArgs) {
+  const r = spawnSync(process.execPath, nodeArgs, { stdio: 'inherit', shell: false })
+  if (r.status !== 0) {
+    log(`執行失敗：node ${nodeArgs.join(' ')}`)
+    process.exit(r.status ?? 1)
+  }
+}
+
+// Electron 45 與 @electron/get 需要 Node.js 22.12 以上（可直接 require ES 模組的版本）
+const [major, minor] = process.versions.node.split('.').map(Number)
+if (major < 22 || (major === 22 && minor < 12)) {
+  log(`目前的 Node.js 是 ${process.version}，YuntechTTY 需要 22.12 以上。`)
+  log('請到 https://nodejs.org/ 下載並安裝 LTS 版本，或在 PowerShell 執行：winget install OpenJS.NodeJS.LTS')
+  log('安裝後請關閉並重新開啟終端機視窗，確認 node --version 已更新，再執行一次 start.bat。')
   process.exit(1)
 }
 
 // 1. 相依套件
 if (!fs.existsSync(path.join(root, 'node_modules', 'electron', 'package.json'))) {
   log('第一次執行：安裝相依套件，約需數分鐘…')
-  run(npm, ['install'])
+  runNpm(['install'])
 }
 
 // 2. Electron 執行檔（npm install 的 postinstall 若被略過或中斷，這裡補下載）
@@ -45,13 +58,13 @@ try {
 }
 if (!electronExe || !fs.existsSync(electronExe)) {
   log('下載 Electron 執行檔…')
-  run(process.execPath, [path.join('node_modules', 'electron', 'install.js')])
+  runNode([path.join(root, 'node_modules', 'electron', 'install.js')])
   electronExe = require('electron')
 }
 
 if (args.includes('--dev')) {
   log('以開發模式啟動（Ctrl+C 結束）…')
-  run(npm, ['run', 'dev'])
+  runNpm(['run', 'dev'])
   process.exit(0)
 }
 
@@ -69,7 +82,7 @@ const builtAt = Math.min(...outputs.map((f) => (fs.existsSync(f) ? fs.statSync(f
 const srcAt = Math.max(newest(path.join(root, 'src')), newest(path.join(root, 'electron.vite.config.ts')), newest(path.join(root, 'package.json')))
 if (args.includes('--rebuild') || !builtAt || srcAt > builtAt) {
   log(builtAt ? '偵測到原始碼更新，重新建置…' : '第一次建置…')
-  run(npm, ['run', 'build'])
+  runNpm(['run', 'build'])
 }
 
 // 4. 啟動（不綁定主控台，關掉命令視窗也不影響程式）

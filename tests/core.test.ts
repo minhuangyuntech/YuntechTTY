@@ -420,6 +420,24 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
     await expect(core.runRemoteAi('c1', 'no-such-ai -p', 'x', 'y', () => undefined)).rejects.toThrow(/AI_REMOTE/)
   })
 
+  it('looks up remote docs: --help fallback on minimized systems, builtins, pydoc', async () => {
+    const ls = await core.commandHelp('c1', 'ls', 'linux')
+    expect(['man', 'help']).toContain(ls.source)
+    expect(ls.text).toMatch(/--all|list directory/i)
+    const cd = await core.commandHelp('c1', 'cd', 'linux')
+    expect(cd.source).toBe('builtin')
+    const py = await core.commandHelp('c1', 'json.dumps', 'python')
+    expect(py.source).toBe('pydoc')
+    expect(py.text).toMatch(/dumps/)
+    await expect(core.commandHelp('c1', 'no-such-cmd-xyz', 'linux')).rejects.toThrow(/ENOENT/)
+    await expect(core.commandHelp('c1', 'nosuchmodule_xyz', 'python')).rejects.toThrow(/ENOENT/)
+    await expect(core.commandHelp('c1', 'ls; reboot', 'linux')).rejects.toThrow(/INVALID/)
+    const ctx = await core.commandContext('c1')
+    expect(ctx).toMatch(/作業系統：/)
+    expect(ctx).toMatch(/Python：Python 3/)
+    expect(ctx).toMatch(/可用工具：.*tmux/)
+  })
+
   it('terminal gets disconnected exit when connection closes', async () => {
     await core.openTerminal('c1', 't9', { cols: 80, rows: 24 })
     core.closeConnection('c1')

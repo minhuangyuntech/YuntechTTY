@@ -16,7 +16,7 @@ import type {
 export const api = window.api
 export const isMac = api.platform === 'darwin'
 
-export type PanelId = 'sessions' | 'files' | 'agents' | 'tools'
+export type PanelId = 'sessions' | 'files' | 'agents' | 'tools' | 'commands'
 
 export type TermStatus = 'pending' | 'open' | 'closed' | 'disconnected' | 'error'
 

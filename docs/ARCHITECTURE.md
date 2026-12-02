@@ -122,6 +122,23 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - **API Key**：存在 `secrets.json`，以 `safeStorage` 加密；無法加密時只留在記憶體。沒有設定時會讀取環境變數 `ANTHROPIC_API_KEY`／`OPENAI_API_KEY`。
 - **錯誤處理**：401／403、404、429 都會轉成中文說明（金鑰錯誤、模型或端點不存在、額度不足）。本機的 Ollama、LM Studio 不需要金鑰。
 
+## 指令助手
+
+- **介面**：`components/CommandPanel.tsx` 是側邊面板，分四個分頁（建議、解釋、文件、速查）以及 Linux／Python 兩種模式。指令會透過 `termRegistry.pasteToTerminal()` 送進目前的終端機：使用 xterm 的 bracketed paste，多行內容不會被逐行執行；按「執行」時再補送 Enter。
+- **建議**（AI task `suggest`）：
+  - 送出前先以 `Core.commandContext()` 取得遠端環境摘要，包括作業系統、Shell、使用者、Python 版本，以及 pip、conda、uv、docker、systemctl、apt、dnf 等工具是否存在。這份摘要會快取 10 分鐘，並使用互動式 PATH，所以 conda、nvm 等設定也偵測得到。
+  - 要求模型只輸出 JSON（`commands[]`：title、command、kind、explanation、risk、sudo）。`shared/cmd.ts` 的 `parseSuggestions()` 能容忍程式碼框與多餘文字；解析失敗時改為以 Markdown 顯示原文。
+- **風險判斷**：`assessRisk()` 以規則比對兩級風險。
+  - **danger**：`rm -rf /`、`~`、`*`，`mkfs`，`dd of=/dev/…`，fork bomb 等。
+  - **caution**：`rm -r`、`find -delete`、sudo、`curl | sh`、`git reset --hard`、`>` 覆寫、停止服務、移除套件等。
+  - 最終風險取 AI 判斷與規則判斷中較高者。只要不是 safe，執行前一律跳出確認。
+- **文件**（`core/cmdhelp.ts`）：查詢名稱先用白名單正規式驗證，並一律經過 `shq()` 跳脫。
+  - Linux 依序嘗試：`man`（排除精簡版系統的「This system has been minimized」提示）→ `--help`（子指令用 `-h`，加 8 秒 timeout）→ `bash -c 'help …'`（shell 內建指令）。
+  - Python 使用 `python3 -m pydoc`。
+  - 最後移除 man 的倒退鍵粗體與 ANSI 控制碼。
+- **其他 AI task**：`explain`、`doc`、`error` 的提示詞都在 `core/ai.ts`，輸出為 Markdown；回覆中的程式碼區塊附有「插入終端機／複製」按鈕。
+- **速查**：`shared/cheatsheet.ts` 是離線資料，`<…>` 為需要自行替換的部分。
+
 ## 安全性重點
 
 - 介面程序開啟 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`；正式版加上 CSP；`will-navigate` 一律阻擋；外部連結只允許 http(s)，並以系統瀏覽器開啟。
@@ -139,6 +156,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 
 ## 測試
 
+- `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
 - `tests/ai.test.ts`：以假的 HTTP 伺服器驗證 Anthropic 與 OpenAI 的 SSE 串流（含事件被切成兩段送達）、標頭與請求內容、錯誤訊息，以及三家代理紀錄格式的解析與增量讀取。
 - `tests/core.test.ts`（vitest）：對真實 sshd 執行 26 項整合測試，涵蓋：
   - 驗證：密碼、加密私鑰、重試、取消、主機金鑰變更、跳板、keyboard-interactive
@@ -147,8 +165,9 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 檔案：Big5 讀寫、EACCES 改用 sudo（並驗證保留 root 644）、各項檔案操作與刪除保護、資料夾上下傳、sudo 下載
   - AI 代理與 tmux：PATH 偵測、tmux 啟動與接回
   - 連接埠轉送、圖片上傳、斷線事件
+  - 遠端文件查詢（精簡版系統改用 --help、shell 內建指令、pydoc、查無資料與不合法名稱）、遠端環境摘要
   - 遠端紀錄的增量讀取與 cwd 比對（含前綴相同的目錄不得誤判）、tmux 畫面擷取、遠端 `claude -p`
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中填入 API Key 並測試 → 自動翻譯 Claude Code 新回覆 → AI 摘要 → 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic API），每一步都會截圖。
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中填入 API Key 並測試 → 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic API），每一步都會截圖。
 - `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd（2222 密碼／金鑰、2223 僅 kbd-interactive）、假代理與加密金鑰，CI 也使用它。
 
 ## 未來規劃

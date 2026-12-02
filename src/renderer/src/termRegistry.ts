@@ -1,3 +1,4 @@
+import type { Terminal } from '@xterm/xterm'
 import type { TermExitInfo } from '@shared/types'
 import { api } from './store'
 
@@ -32,4 +33,38 @@ export function registerTerm(id: string, h: Handler): () => void {
   return () => {
     if (handlers.get(id) === h) handlers.delete(id)
   }
+}
+
+// ---- xterm 實例（指令助手插入指令、讀取選取文字／畫面用）----
+const xterms = new Map<string, Terminal>()
+
+export function registerXterm(id: string, term: Terminal): () => void {
+  xterms.set(id, term)
+  return () => {
+    if (xterms.get(id) === term) xterms.delete(id)
+  }
+}
+
+export function getXterm(id: string): Terminal | undefined {
+  return xterms.get(id)
+}
+
+/** 把文字貼進終端機（多行時使用 bracketed paste，不會逐行執行）；run=true 時再送出 Enter */
+export function pasteToTerminal(id: string, text: string, run: boolean): boolean {
+  const t = xterms.get(id)
+  if (!t) return false
+  t.paste(text)
+  if (run) setTimeout(() => api.term.write(id, '\r'), 80)
+  t.focus()
+  return true
+}
+
+/** 終端機緩衝區最後 n 行的純文字 */
+export function terminalText(id: string, lines = 300): string {
+  const t = xterms.get(id)
+  if (!t) return ''
+  const b = t.buffer.active
+  const out: string[] = []
+  for (let i = Math.max(0, b.length - lines); i < b.length; i++) out.push(b.getLine(i)?.translateToString(true) ?? '')
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }

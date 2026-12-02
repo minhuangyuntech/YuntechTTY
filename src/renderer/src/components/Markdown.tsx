@@ -76,11 +76,26 @@ function Inline({ text }: { text: string }): React.JSX.Element {
   )
 }
 
-export function Markdown({ text }: { text: string }): React.JSX.Element {
+export function Markdown({
+  text,
+  codeActions
+}: {
+  text: string
+  /** 程式碼區塊右上角的動作按鈕（例如插入終端機、複製） */
+  codeActions?: (code: string, lang: string) => React.ReactNode
+}): React.JSX.Element {
   return (
     <div className="md">
       {parse(text).map((b, i) => {
-        if (b.t === 'code') return <pre key={i} className="md-code">{b.text}</pre>
+        if (b.t === 'code')
+          return codeActions ? (
+            <div key={i} className="md-code-wrap">
+              <pre className="md-code">{b.text}</pre>
+              <div className="md-code-actions">{codeActions(b.text, b.lang)}</div>
+            </div>
+          ) : (
+            <pre key={i} className="md-code">{b.text}</pre>
+          )
         if (b.t === 'table') return <pre key={i} className="md-table">{b.text}</pre>
         if (b.t === 'h') return <div key={i} className={`md-h md-h${Math.min(b.level, 3)}`}><Inline text={b.text} /></div>
         if (b.t === 'list') {

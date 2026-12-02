@@ -1,5 +1,7 @@
+import type { CmdLang } from './cmd'
 import type {
   ActiveForward,
+  CommandDoc,
   AiKeyStatus,
   AiRunRequest,
   TranscriptCursor,
@@ -113,6 +115,12 @@ export interface YtApi {
       q: { agentId: string; cwd?: string; tmuxSession?: string; cursor?: TranscriptCursor | null }
     ): Promise<TranscriptRead & { cwd: string }>
     tmuxCapture(connId: string, session: string, lines?: number): Promise<string>
+  }
+  cmd: {
+    /** 在遠端查詢 man／--help／pydoc 說明文件 */
+    help(connId: string, query: string, lang: CmdLang): Promise<CommandDoc>
+    /** 遠端環境摘要（作業系統、Python、可用工具），供 AI 建議指令時參考 */
+    context(connId: string): Promise<string>
   }
   fwd: {
     list(): Promise<ActiveForward[]>

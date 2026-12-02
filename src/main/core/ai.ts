@@ -49,17 +49,80 @@ const SUMMARY_SYSTEM = [
   '檔名、指令、錯誤訊息保持原文。只根據紀錄內容回答，不要臆測或捏造。'
 ].join('\n')
 
-export function systemPrompt(task: AiTask): string {
-  return task === 'translate' ? TRANSLATE_SYSTEM : SUMMARY_SYSTEM
+const SUGGEST_SYSTEM = [
+  '你是 Linux 與 Python 專家助理。使用者會用中文描述想完成的事，並附上遠端主機的環境資訊，請給出最合適、可直接使用的指令。',
+  '只輸出一個 JSON 物件，不要加任何其他文字或程式碼框，格式如下：',
+  '{"commands":[{"title":"簡短標題","command":"完整指令","kind":"shell 或 python","explanation":"用台灣繁體中文逐一說明各參數與管線的作用，可用 Markdown 條列","risk":"safe、caution 或 danger","sudo":true 或 false}],"notes":"補充說明，沒有就用空字串"}',
+  '規則：',
+  '1. 提供 1～3 個方案，最推薦的放在第一個；方案之間要有實質差異（例如不同工具或做法），不要只改一個參數。',
+  '2. kind=shell 的 command 必須能直接在 bash 執行，可用管線與 &&；kind=python 時 command 是完整、可直接執行的 Python 3 程式碼（含 import）。',
+  '3. 會刪除或覆寫資料、變更系統設定、需要 root 或會中斷服務的指令，risk 要設為 caution 或 danger，並在 explanation 說明風險，以及如何先安全預覽（例如先不加 -delete 執行一次）。',
+  '4. 需要使用者自行替換的部分用 <中文說明> 標示，例如 <檔名>。',
+  '5. 依環境資訊選用存在的工具（套件管理器、python3 或 python、是否有 conda）；不確定時優先使用 POSIX／GNU 基本工具與 Python 標準函式庫。'
+].join('\n')
+
+const EXPLAIN_SYSTEM = [
+  '你是 Linux 與 Python 教學助理。請用台灣繁體中文解釋使用者提供的指令或程式碼，使用以下 Markdown 結構：',
+  '## 一句話說明',
+  '## 逐段說明（每個參數、選項、管線或程式區塊各一條）',
+  '## 執行結果與注意事項（若有刪除、覆寫、需要 root 等風險，請明確警告）',
+  '## 相關範例（1～3 個常見變化，放在程式碼區塊中）',
+  '指令與參數保持原文。'
+].join('\n')
+
+const DOC_SYSTEM = [
+  '以下是某個 Linux 指令或 Python 模組在使用者主機上的說明文件（man page、--help 或 pydoc）。請用台灣繁體中文整理出實用重點，使用以下 Markdown 結構：',
+  '## 用途',
+  '## 最常用的選項或函式（條列，選項名稱保持原文）',
+  '## 常見範例（放在程式碼區塊中，並附一句說明）',
+  '## 注意事項',
+  '不要逐字翻譯整份文件，只根據文件內容回答。'
+].join('\n')
+
+const ERROR_SYSTEM = [
+  '以下是使用者終端機最近的輸出。請用台灣繁體中文找出錯誤或問題，使用以下 Markdown 結構：',
+  '## 發生什麼事',
+  '## 可能原因（依可能性排序）',
+  '## 建議解決步驟（附可直接執行的指令，每個指令放在獨立的程式碼區塊；需要 sudo 或有風險的指令要特別標註）',
+  '若輸出中沒有明顯錯誤，請簡短說明目前狀態即可。只根據輸出內容判斷，不確定時要說明。'
+].join('\n')
+
+const SYSTEMS: Record<AiTask, string> = {
+  translate: TRANSLATE_SYSTEM,
+  summary: SUMMARY_SYSTEM,
+  suggest: SUGGEST_SYSTEM,
+  explain: EXPLAIN_SYSTEM,
+  doc: DOC_SYSTEM,
+  error: ERROR_SYSTEM
 }
 
-export const MAX_INPUT_CHARS: Record<AiTask, number> = { translate: 24000, summary: 90000 }
+export function systemPrompt(task: AiTask): string {
+  return SYSTEMS[task]
+}
 
-/** 超過長度時保留尾端（摘要較重視最近的內容）或開頭（翻譯） */
+export const MAX_INPUT_CHARS: Record<AiTask, number> = {
+  translate: 24000,
+  summary: 90000,
+  suggest: 8000,
+  explain: 20000,
+  doc: 60000,
+  error: 30000
+}
+
+const MAX_OUTPUT_TOKENS: Record<AiTask, number> = {
+  translate: 8192,
+  summary: 3000,
+  suggest: 3000,
+  explain: 3000,
+  doc: 3000,
+  error: 3000
+}
+
+/** 超過長度時保留尾端（摘要、錯誤分析較重視最近的內容）或開頭（其他） */
 export function clampInput(task: AiTask, text: string): string {
   const max = MAX_INPUT_CHARS[task]
   if (text.length <= max) return text
-  return task === 'summary'
+  return task === 'summary' || task === 'error'
     ? '（前面內容過長已省略）\n…\n' + text.slice(text.length - max)
     : text.slice(0, max) + '\n…\n（後續內容過長已省略）'
 }
@@ -190,7 +253,7 @@ async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: Ai
 export async function runAiTask(cfg: AiCallConfig, task: AiTask, text: string, o: AiCallOptions): Promise<string> {
   const system = systemPrompt(task)
   const input = clampInput(task, text)
-  const maxTokens = task === 'translate' ? 8192 : 3000
+  const maxTokens = MAX_OUTPUT_TOKENS[task]
   if (cfg.provider === 'anthropic') return callAnthropic(cfg, system, input, maxTokens, o)
   if (cfg.provider === 'openai') return callOpenAi(cfg, system, input, o)
   if (!o.runRemote) throw new YtError('AI_ERROR', '遠端代理模式需要先連線')

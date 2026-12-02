@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Copy,
   KeyRound,
+  Lightbulb,
   MessageSquareText,
   Minus,
   Plus,
@@ -26,13 +27,14 @@ import {
   connLabel,
   isMac,
   reopenTerminal,
+  showPanel,
   toast,
   toastError,
   updateTerm,
   useStore,
   type TerminalTab
 } from '../store'
-import { registerTerm } from '../termRegistry'
+import { registerTerm, registerXterm } from '../termRegistry'
 import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
 import { Composer } from './Composer'
@@ -137,6 +139,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     searchRef.current = search
     // 除錯／E2E 測試用：讀取終端機緩衝文字（內容本來就顯示在畫面上）
     debugTerms.set(tab.id, term)
+    const unregisterXterm = registerXterm(tab.id, term)
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true
@@ -242,6 +245,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       resizeSub.dispose()
       selSub.dispose()
       debugTerms.delete(tab.id)
+      unregisterXterm()
       term.dispose()
       termRef.current = null
     }
@@ -387,6 +391,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <RefreshCw size={13} /> {tab.status === 'closed' ? '開啟新的 shell' : '重新連線'}
           </button>
         )}
+        <button className="icon-btn" title="指令助手：用中文查詢 Linux／Python 指令（Ctrl+5）" onClick={() => showPanel('commands')}>
+          <Lightbulb size={15} />
+        </button>
         <button
           className={`icon-btn ${tab.aiOpen ? 'on' : ''}`}
           title="AI 助理：自動翻譯回覆為繁體中文、AI 摘要"

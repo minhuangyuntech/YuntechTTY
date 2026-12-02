@@ -9,6 +9,7 @@ import {
   HardDrive,
   Info,
   KeyRound,
+  Lightbulb,
   Plus,
   Server,
   Settings as Gear,
@@ -41,7 +42,8 @@ const PANELS: { id: PanelId; icon: React.ReactNode; label: string }[] = [
   { id: 'sessions', icon: <Server size={20} />, label: '連線（Ctrl+1）' },
   { id: 'files', icon: <FolderTree size={20} />, label: '檔案（Ctrl+2）' },
   { id: 'agents', icon: <Bot size={20} />, label: 'AI 代理（Ctrl+3）' },
-  { id: 'tools', icon: <Wrench size={20} />, label: '工具：sudo、連接埠轉送（Ctrl+4）' }
+  { id: 'tools', icon: <Wrench size={20} />, label: '工具：sudo、連接埠轉送（Ctrl+4）' },
+  { id: 'commands', icon: <Lightbulb size={20} />, label: '指令助手：Linux／Python 指令查詢與建議（Ctrl+5）' }
 ]
 
 export function ActivityBar(): React.JSX.Element {

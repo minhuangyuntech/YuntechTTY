@@ -17,6 +17,7 @@
 | **AI 輸入框** | 用一般文字框輸入（中文輸入法友善、可多行），再一次送進代理。提供 Esc、Ctrl+C、Shift+Tab 等常用按鍵與 `/` 指令。**貼上截圖會自動上傳到遠端並插入路徑**；編輯器中的選取內容可直接送給代理 |
 | **sudo** | 一鍵開啟 root shell（`sudo -i`，自動填入密碼）。任何終端機出現 `[sudo] password` 提示（含中文版）時，會跳出「填入密碼」按鈕。另有「以 sudo 執行指令」視窗。編輯器與檔案管理員遇到權限不足時可改用 sudo，也可切換成 root 瀏覽模式 |
 | **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude，或 OpenAI 相容的 OpenAI、Gemini、OpenRouter、Ollama），也可改用遠端已登入的 `claude -p` |
+| **指令助手** | 左側新增「指令助手」面板（Ctrl+5），分 Linux／Python 兩種模式。**建議**：用中文描述需求，AI 依遠端環境（作業系統、Python 版本、可用工具）產生 1～3 個指令，附逐項說明與風險等級。**解釋**：說明指令或程式碼，或一鍵分析終端機最近的錯誤。**文件**：直接查詢遠端主機的 man、`--help`、pydoc，並可請 AI 整理成中文重點。**速查**：常用指令表，離線也能用。指令可「插入」終端機（不執行）或「執行」；危險指令會先跳出確認 |
 | **連接埠轉送** | 本機 → 遠端（`ssh -L`），可儲存到連線設定並自動啟動；用來在本機瀏覽器開啟遠端 dev server，或完成 Codex 的 1455 埠登入 |
 
 <p>
@@ -26,7 +27,7 @@
 
 ## 安裝與執行
 
-需要 [Node.js](https://nodejs.org/) 22 LTS（20 以上亦可）與 Git。
+需要 [Node.js](https://nodejs.org/) **22.12 以上**（請安裝 LTS 版本；Electron 45 不支援 Node 20）與 Git。
 
 ```bash
 git clone git@github.com:minhuangyuntech/YuntechTTY.git
@@ -44,6 +45,8 @@ cd YuntechTTY
 | `start.bat` | 一般啟動（命令視窗會自動關閉，不影響程式） |
 | `start.bat --dev` | 開發模式（修改原始碼後畫面自動更新） |
 | `start.bat --rebuild` | 強制重新建置 |
+
+> 若出現 `ERR_REQUIRE_ESM` 或「需要 22.12 以上」：表示 Node.js 太舊。請從 [nodejs.org](https://nodejs.org/) 安裝 LTS 版本，或執行 `winget install OpenJS.NodeJS.LTS`。安裝後重新開啟終端機，確認 `node --version` 已更新，再執行一次 `start.bat`。
 
 macOS／Linux 請用 `./start.sh`（參數相同），或執行 `npm start`。
 
@@ -102,7 +105,7 @@ GitHub Actions（`.github/workflows/build.yml`）會在每次 push 與推送 `v*
 | Ctrl+＝／Ctrl+－／Ctrl+0 | 字體放大／縮小／還原 |
 | Ctrl+Shift+T／Ctrl+Shift+W | 新終端機／關閉分頁 |
 | Ctrl+Tab | 切換分頁 |
-| Ctrl+1～4 | 切換「連線／檔案／AI 代理／工具」面板 |
+| Ctrl+1～5 | 切換「連線／檔案／AI 代理／工具／指令助手」面板 |
 
 macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Linux 版沒有原生選單列，因此 Ctrl+R、Alt 等按鍵都會直接送到遠端。
 
@@ -151,6 +154,27 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 
 > 翻譯與摘要的內容會送到你選擇的 AI 服務。API Key 以作業系統金鑰加密，只在本機主程序使用，不會傳給介面程序或遠端主機。
 
+### 指令助手（Linux／Python）
+
+<p>
+<img src="docs/screenshots/cmd-suggest.png" width="49%" alt="用中文產生指令">
+<img src="docs/screenshots/cmd-doc.png" width="49%" alt="查詢遠端文件並由 AI 整理重點">
+</p>
+
+按左側的 💡 圖示或 Ctrl+5 開啟，也可以按終端機工具列上的 💡。右上角可以切換 **Linux／Python** 模式。指令會送到「目標終端機」，也就是目前的終端機分頁。
+
+- **建議**：用中文描述想做的事（例如「查看哪個程式占用 8080 埠」「讀取 data.csv 計算平均」），按 Ctrl+Enter。
+  - AI 會參考遠端主機的實際環境，例如 apt 或 dnf、是否有 conda、Python 版本，給出 1～3 個方案。
+  - 每個方案都附逐項說明與風險標示（安全／需注意／危險），指令框可以先修改再使用。
+  - **插入**：貼到終端機但不按 Enter，可以再檢查或替換 `<…>`。
+  - **執行**：直接執行。刪除、覆寫、sudo、`curl | sh` 等指令會先跳出確認；危險程度除了參考 AI 的判斷，也會由程式內建規則再檢查一次。
+  - Python 程式碼可以「以 python3 執行」，或「存成 .py」到遠端並在編輯器開啟。
+- **解釋**：貼上指令或程式碼（也可以帶入終端機選取的文字），會逐段說明各參數與風險。「分析終端機最近的錯誤」會讀取終端機最近的輸出，找出原因並提供修正指令。
+- **文件**：輸入指令名稱（如 `tar`、`git log`）或 Python 模組（如 `json.dumps`），會直接從遠端主機取得 man、`--help` 或 pydoc，內容和該主機安裝的版本一致。再按「AI 中文重點整理」，即可得到用途、常用選項與範例。
+- **速查**：內建約 110 個常用 Linux／Python 指令，包含檔案、搜尋、權限、程序、磁碟、網路、壓縮、套件、服務、Git、venv／conda、pip、Jupyter 等。可以搜尋，雙擊即插入終端機，**不需要 API Key**。
+
+「建議」與「解釋」使用「設定 → AI 翻譯與摘要」中的同一組 AI 服務與 API Key。
+
 ### sudo
 - 「工具」面板 →「開啟 root shell（sudo -i）」會自動填入密碼。
 - sudo 密碼依序取自：本次連線的快取 → 已儲存的 sudo 密碼 → 登入密碼（可在連線設定關閉）→ 詢問使用者。密碼錯誤時會自動改為詢問。
@@ -197,7 +221,7 @@ scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 32 項測試（含 AI API／紀錄解析）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 41 項測試（含 AI API、紀錄解析、指令風險判斷與遠端文件查詢）
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
 

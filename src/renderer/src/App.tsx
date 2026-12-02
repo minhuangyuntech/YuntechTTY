@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { AgentsPanel } from './components/AgentsPanel'
+import { CommandPanel } from './components/CommandPanel'
 import { DialogHost, PromptHost } from './components/Dialogs'
 import { EditorView } from './components/EditorView'
 import { FilesPanel } from './components/FilesPanel'
@@ -53,6 +54,7 @@ function SidePanel(): React.JSX.Element | null {
       {panel === 'files' && <FilesPanel />}
       {panel === 'agents' && <AgentsPanel />}
       {panel === 'tools' && <ToolsPanel />}
+      {panel === 'commands' && <CommandPanel />}
       <div className="side-resizer" onMouseDown={onDown} />
     </aside>
   )
@@ -108,8 +110,8 @@ export function App(): React.JSX.Element {
       else if (!isMac && mod && e.shiftKey && k === 'n') openProfileEditor()
       else if (!isMac && mod && e.shiftKey && k === 'o') void openLocalFile()
       else if (!isMac && mod && !e.shiftKey && e.key === ',') useStore.setState({ settingsOpen: true })
-      else if (mod && !e.shiftKey && !e.altKey && ['1', '2', '3', '4'].includes(e.key))
-        setPanel((['sessions', 'files', 'agents', 'tools'] as const)[Number(e.key) - 1])
+      else if (mod && !e.shiftKey && !e.altKey && ['1', '2', '3', '4', '5'].includes(e.key))
+        setPanel((['sessions', 'files', 'agents', 'tools', 'commands'] as const)[Number(e.key) - 1])
       else if (!isMac && (e.key === 'F12' || (e.ctrlKey && e.shiftKey && k === 'i'))) void api.app.toggleDevTools()
       else if (!isMac && e.key === 'F11') void api.app.toggleFullscreen()
       else handled = false

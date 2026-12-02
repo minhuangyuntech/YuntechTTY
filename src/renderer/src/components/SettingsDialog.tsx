@@ -146,7 +146,7 @@ export function SettingsDialog(): React.JSX.Element | null {
             <br />
             密碼加密：{info?.encryptionAvailable ? '已啟用（作業系統金鑰）' : '無法使用（不會儲存密碼）'}
             <br />
-            快捷鍵：Ctrl+Shift+T 新終端機・Ctrl+Shift+W 關閉分頁・Ctrl+Tab 切換分頁・Ctrl+1~4 切換面板・Ctrl+Shift+F 搜尋終端機・Ctrl+=/− 字體大小
+            快捷鍵：Ctrl+Shift+T 新終端機・Ctrl+Shift+W 關閉分頁・Ctrl+Tab 切換分頁・Ctrl+1~5 切換面板・Ctrl+Shift+F 搜尋終端機・Ctrl+=/− 字體大小
           </div>
         </div>
         <div className="modal-foot">
