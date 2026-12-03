@@ -1,12 +1,13 @@
 import { StringDecoder } from 'node:string_decoder'
 import type { ClientChannel } from 'ssh2'
-import type { PromptKind, TermExitInfo } from '@shared/types'
+import type { PromptKind, TermExitInfo, TermNotice } from '@shared/types'
 import type { SshConnection } from './connection'
 
 export interface TerminalSink {
   data(termId: string, chunk: Buffer): void
   exit(termId: string, info: TermExitInfo): void
   prompt(termId: string, kind: PromptKind | null): void
+  notice?(termId: string, kind: TermNotice): void
 }
 
 // 流量控制：介面尚未處理的資料超過 HIGH 就暫停讀取遠端，降到 LOW 再恢復
@@ -18,6 +19,9 @@ const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1
 export const SUDO_PROMPT_RE = /\[sudo\][^\n]*[:：]\s*$/
 export const PASSWORD_PROMPT_RE = /(?:password|passphrase|密碼|口令)[^\n]{0,60}[:：]\s*$/i
 const SUDO_FAIL_RE = /Sorry, try again|對不起，請重試|incorrect password attempt/i
+/** 圖形程式無法開啟畫面的常見訊息（Xlib、GTK、Qt、Firefox、tkinter） */
+export const NO_DISPLAY_RE =
+  /can'?t open display|cannot open display|unable to open (?:x )?display|could not connect to display|no \$?DISPLAY environment variable|no display name and no \$DISPLAY/i
 
 export function detectPrompt(tail: string): PromptKind | null {
   let last = tail.slice(tail.lastIndexOf('\n') + 1)
@@ -43,6 +47,10 @@ export class TerminalSession {
   private initialDeadline = 0
   private sudoCheck?: { pw: string; timer: NodeJS.Timeout }
   private exitCode: number | null = null
+  private displayScan = ''
+  private lastNotice = 0
+  /** 這個分頁開啟時是否有 X11 轉送 */
+  readonly x11: boolean
   closed = false
 
   constructor(
@@ -50,8 +58,9 @@ export class TerminalSession {
     public readonly conn: SshConnection,
     private ch: ClientChannel,
     private sink: TerminalSink,
-    opts: { initialCommand?: string; autoSudo?: boolean } = {}
+    opts: { initialCommand?: string; autoSudo?: boolean; x11?: boolean } = {}
   ) {
+    this.x11 = !!opts.x11
     this.autoSudoDone = !opts.autoSudo
     ch.on('data', (d: Buffer) => this.onData(d))
     ch.stderr?.on('data', (d: Buffer) => this.onData(d))
@@ -117,6 +126,14 @@ export class TerminalSession {
     const text = this.decoder.write(d).replace(ANSI_RE, '')
     if (!text) return
     this.tail = (this.tail + text).slice(-400)
+    this.displayScan = (this.displayScan + text).slice(-300)
+    if (NO_DISPLAY_RE.test(this.displayScan)) {
+      this.displayScan = ''
+      if (Date.now() - this.lastNotice > 5000) {
+        this.lastNotice = Date.now()
+        this.sink.notice?.(this.id, this.x11 ? 'x11-fail' : 'x11-off')
+      }
+    }
     if (this.sudoCheck && SUDO_FAIL_RE.test(text)) {
       this.finishSudoCheck(false)
     }

@@ -47,7 +47,8 @@ const api: YtApi = {
     fill: (t, k) => inv('term:fill', t, k),
     onData: (cb) => on('term:data', cb),
     onExit: (cb) => on('term:exit', cb),
-    onPrompt: (cb) => on('term:prompt', cb)
+    onPrompt: (cb) => on('term:prompt', cb),
+    onNotice: (cb) => on('term:notice', cb)
   },
   fs: {
     list: (c, d, s) => inv('fs:list', c, d, s),

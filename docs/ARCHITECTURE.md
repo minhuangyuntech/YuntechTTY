@@ -166,6 +166,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 
 - **要求 X11**：`shell()`／`exec()` 帶上 ssh2 的 `x11: { cookie, protocol: 'MIT-MAGIC-COOKIE-1', screen }`。sshd 會呼叫 xauth 把假 cookie 寫進遠端的 `~/.Xauthority`，並設定 `DISPLAY`。ssh2 只會轉交「有要求過 X11 的連線」的回連，其餘自動拒絕。
 - **伺服器拒絕**：`X11Forwarding no` 或沒有 xauth 時，x11-req 會失敗。此時終端機照樣開啟，只是沒有 X11；連線記下 `x11Refused`，介面提示原因，之後的分頁也不再要求。在工具面板切換開關會清除這個狀態，讓修好設定的使用者可以重試。
+- **分頁層級**：X11 是在開啟 shell channel 時要求的，`DISPLAY` 由 sshd 在 shell 啟動時設定，所以只有之後新開的分頁有效。`TerminalSession` 會記住自己是否有 X11，並在輸出中比對「Can't open display」這類訊息（Xlib、GTK、Qt、Firefox、tkinter）。比對到時送出 `term:notice`，分為 `x11-off`（分頁開啟時沒有 X11）與 `x11-fail`（有 X11 仍失敗，常見於 sudo -i 或舊的 tmux），介面據此在分頁上方說明原因並提供處理按鈕。在連線設定勾選 X11 時，已連線的工作階段也會立即套用。
 - **本機顯示**：`parseDisplay()` 支援 `:0`（`/tmp/.X11-unix/X0`，Linux 另試抽象 socket）、`localhost:0.0`（TCP 6000）、`host:n`、XQuartz 的 launchd socket 路徑。Windows 預設 `localhost:0.0`。
 - **Xauthority**：直接解析二進位檔（不需要本機 xauth 指令），比對規則與 xauth 相同，優先順序為本機主機名稱 > 萬用 > IP。
 - **自動啟動**：連不上本機 X 伺服器（ECONNREFUSED／ENOENT）且設定允許時，Windows 會在 Program Files 尋找 VcXsrv（`:0 -multiwindow -clipboard -wgl`）或 Xming，macOS 則執行 `open -a XQuartz`，最多等 15 秒。同時有多條回連時只會啟動一次。
@@ -217,12 +218,13 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 遠端紀錄的增量讀取與 cwd 比對（含前綴相同的目錄不得誤判）、tmux 畫面擷取、遠端 `claude -p`
   - X11（另需 Xvfb）：
     - 終端機取得 DISPLAY，xdpyinfo 經 sshd 與轉送器連到本機 Xvfb
+    - 沒有 X11 的分頁執行 xclock 時送出 `x11-off`；有 X11 但移除 DISPLAY 時送出 `x11-fail`
     - 遠端用 Python 送錯誤 cookie，確認被拒絕
     - 直接啟動 xeyes、確認視窗出現在 Xvfb，並停止
     - 找不到程式時的提示
     - 診斷全部通過
     - `X11Forwarding no` 的伺服器：終端機仍可開啟，診斷說明原因
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、啟用轉送、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、在沒有 X11 的分頁執行 xclock 出現說明列並一鍵啟用 X11 開新分頁、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
 - `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd、假代理與加密金鑰，並安裝 xauth、x11-apps、x11-utils、Xvfb；CI 也使用它。
   - 2222：密碼／金鑰，允許 X11 轉送
   - 2223：僅 keyboard-interactive，不允許 X11 轉送

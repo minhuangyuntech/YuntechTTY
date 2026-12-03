@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, CircleMinus, Monitor, Play, Power, Square, Stethoscope, X, XCircle } from 'lucide-react'
+import { CheckCircle2, CircleMinus, Monitor, Play, Plus, Power, Square, Stethoscope, X, XCircle } from 'lucide-react'
 import type { ConnInfo, Profile, X11App, X11Check, X11Defaults, X11Settings } from '@shared/types'
+import type { TerminalTab } from '../store'
 import { errorMessage } from '@shared/shell'
-import { api, refreshProfiles, saveSettings, toast, toastError, uid, useStore } from '../store'
+import { api, openTerminal, profileOf, refreshProfiles, saveSettings, toast, toastError, uid, updateTerm, useStore } from '../store'
 
 const strip = (e: unknown): string => errorMessage(e).replace(/^\[\w+\]\s*/, '')
 
@@ -142,7 +143,7 @@ export function X11Section({ conn, profile }: { conn: ConnInfo; profile?: Profil
         await api.profiles.save({ ...profile, x11: on })
         await refreshProfiles()
       }
-      toast(on ? '已啟用 X11 轉送：新開的終端機分頁會設定 DISPLAY' : '已關閉終端機的 X11 轉送', 'success')
+      toast(on ? '已啟用 X11 轉送：之後新開的終端機分頁才會有 DISPLAY，已開啟的分頁請改開新分頁（Ctrl+Shift+T）' : '已關閉終端機的 X11 轉送', 'success')
     } catch (e) {
       toastError(e)
     }
@@ -236,6 +237,83 @@ export function X11Section({ conn, profile }: { conn: ConnInfo; profile?: Profil
         )
       })}
       <div className="muted small tip">程式會顯示在本機的 X 伺服器上。沒有出現視窗時，先按「診斷」檢查本機 X 伺服器與遠端 sshd 設定。</div>
+    </div>
+  )
+}
+
+/** 啟用連線的 X11（同時記到連線設定） */
+async function enableX11(connId: string): Promise<void> {
+  const c = useStore.getState().conns[connId]
+  await api.x11.setEnabled(connId, true)
+  const p = c ? profileOf(c.profileId) : undefined
+  if (p && !p.x11) {
+    await api.profiles.save({ ...p, x11: true })
+    await refreshProfiles()
+  }
+}
+
+/** 終端機中出現「Can't open display」時，在分頁上方說明原因並提供處理方式 */
+export function X11NoticeBar({ tab }: { tab: TerminalTab }): React.JSX.Element | null {
+  const conn = useStore((s) => s.conns[tab.connId])
+  if (!tab.notice || tab.status !== 'open') return null
+  const x = conn?.x11
+  const close = (): void => updateTerm(tab.id, { notice: null })
+  const newTab = (): void => {
+    close()
+    openTerminal(tab.connId)
+  }
+  const tools = (): void => {
+    close()
+    useStore.setState({ panel: 'tools', focusConnId: tab.connId })
+  }
+  let text: string
+  let actions: React.JSX.Element
+  if (tab.notice === 'x11-fail') {
+    text = '這個分頁有 X11 轉送，但程式仍無法開啟畫面。sudo -i、su 與先前建立的 tmux 工作階段不會帶入 DISPLAY；也可能是本機 X 伺服器沒有在執行。'
+    actions = (
+      <button className="btn btn-sm btn-primary" onClick={tools}>
+        <Stethoscope size={13} /> 診斷 X11
+      </button>
+    )
+  } else if (x?.refused) {
+    text = '伺服器拒絕 X11 轉送（sshd 未開啟 X11Forwarding 或沒有 xauth），所以這個分頁沒有 DISPLAY。'
+    actions = (
+      <button className="btn btn-sm btn-primary" onClick={tools}>
+        <Stethoscope size={13} /> 診斷 X11
+      </button>
+    )
+  } else if (x?.enabled) {
+    text = '這個分頁是在啟用 X11 轉送之前開啟的，所以沒有 DISPLAY。新開的分頁就能顯示圖形程式。'
+    actions = (
+      <button className="btn btn-sm btn-primary" onClick={newTab}>
+        <Plus size={13} /> 開新的終端機分頁
+      </button>
+    )
+  } else {
+    text = '這條連線的終端機沒有開啟 X11 轉送，所以沒有 DISPLAY，圖形程式無法顯示在本機。'
+    actions = (
+      <button
+        className="btn btn-sm btn-primary"
+        onClick={() =>
+          void enableX11(tab.connId)
+            .then(newTab)
+            .catch(toastError)
+        }
+      >
+        <Monitor size={13} /> 啟用 X11 並開新分頁
+      </button>
+    )
+  }
+  if (tab.root && tab.notice === 'x11-off') text += ' root shell（sudo -i）也不會帶入 DISPLAY，新分頁會以一般使用者身分開啟。'
+  return (
+    <div className="prompt-bar x11-notice">
+      <Monitor size={15} />
+      <span>{text}</span>
+      {actions}
+      <span className="spacer" />
+      <button className="icon-btn" title="關閉" onClick={close}>
+        <X size={14} />
+      </button>
     </div>
   )
 }

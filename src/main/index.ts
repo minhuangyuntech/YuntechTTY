@@ -145,6 +145,7 @@ if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
         termData: (id, data) => send('term:data', id, data),
         termExit: (id, info) => send('term:exit', id, info),
         termPrompt: (id, kind) => send('term:prompt', id, kind),
+        termNotice: (id, kind) => send('term:notice', id, kind),
         transfer: (t) => send('transfer', t),
         forwards: (list) => send('fwd:list', list),
         sudoRun: (ev) => send('sudo:run', ev),

@@ -3,6 +3,7 @@ import { allAgents, DEFAULT_SETTINGS } from '@shared/agents'
 import { buildAgentCommand, errorCode, errorMessage, posix, sanitizeTmuxName, shq } from '@shared/shell'
 import type {
   ActiveForward,
+  TermNotice,
   X11App,
   AgentDef,
   ConnInfo,
@@ -39,6 +40,8 @@ export interface TerminalTab {
   exitInfo?: TermExitInfo
   error?: string
   prompt: PromptKind | null
+  /** 偵測到圖形程式無法開啟畫面時的提示 */
+  notice?: TermNotice | null
   composerOpen: boolean
   /** 右側 AI 助理（翻譯／摘要）面板 */
   aiOpen?: boolean
@@ -252,6 +255,7 @@ export async function init(): Promise<void> {
   })
   api.term.onExit((termId, info) => updateTerm(termId, { status: info.reason === 'disconnected' ? 'disconnected' : 'closed', exitInfo: info, prompt: null }))
   api.term.onPrompt((termId, kind) => updateTerm(termId, { prompt: kind }))
+  api.term.onNotice((termId, kind) => updateTerm(termId, { notice: kind }))
   api.transfer.onProgress((t) =>
     set((s) => {
       const list = s.transfers.filter((x) => x.id !== t.id)

@@ -265,12 +265,19 @@ try {
     // 工具面板在上一步已開啟（Ctrl+4 是切換，再按會關閉）
     if (!(await win.locator('.tools-panel').isVisible())) await win.keyboard.press('Control+4')
     const sec = win.locator('.x11-section')
-    await sec.scrollIntoViewIfNeeded()
-    await sec.locator('input[type=checkbox]').check()
-    await win.locator('.toast', { hasText: '已啟用 X11 轉送' }).waitFor()
-    // 新開的終端機分頁有 DISPLAY
+    // 在沒有 X11 的分頁執行圖形程式：分頁上方說明原因，按鈕可啟用 X11 並開新分頁
+    await win.locator('.term-view:visible .term-host').click()
+    await win.keyboard.type('xclock\n')
+    const notice = win.locator('.term-view:visible .x11-notice')
+    await notice.waitFor({ timeout: 10000 })
+    if (!/沒有開啟 X11 轉送/.test(await notice.innerText())) throw new Error('notice: ' + (await notice.innerText()))
+    await shot('17c-x11-notice')
     const tabsBefore = await win.locator('.tab').count()
-    await win.keyboard.press('Control+Shift+T')
+    await notice.getByRole('button', { name: /啟用 X11 並開新分頁/ }).click()
+    await win.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1, tabsBefore)
+    await sec.scrollIntoViewIfNeeded()
+    if (!(await sec.locator('input[type=checkbox]').isChecked())) throw new Error('x11 toggle not checked')
+    // 新開的終端機分頁有 DISPLAY
     await sleep(1500)
     await win.locator('.term-view:visible .term-host').click()
     await win.keyboard.type('echo "DISP=[$DISPLAY]"\n')

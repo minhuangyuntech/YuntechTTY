@@ -38,6 +38,7 @@ import { registerTerm, registerXterm } from '../termRegistry'
 import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
 import { Composer } from './Composer'
+import { X11NoticeBar } from './X11Panel'
 
 const SHIFT_ENTER: Record<string, string> = { 'esc-cr': '\x1b\r', lf: '\n', cr: '\r' }
 
@@ -444,6 +445,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           </button>
         </div>
       )}
+
+      <X11NoticeBar tab={tab} />
 
       {searchOpen && (
         <div className="search-bar">

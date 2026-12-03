@@ -183,6 +183,8 @@ export interface TermOpenOptions {
 }
 
 export type PromptKind = 'sudo' | 'password'
+/** 終端機中偵測到圖形程式無法開啟畫面：x11-off＝分頁開啟時沒有 X11；x11-fail＝有 X11 但仍失敗 */
+export type TermNotice = 'x11-off' | 'x11-fail'
 
 export interface TermExitInfo {
   code?: number | null

@@ -55,7 +55,8 @@ function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi
     prompts: [] as [string, PromptKind | null][],
     forwards: [] as ActiveForward[],
     sudo: [] as string[],
-    x11Apps: [] as X11App[]
+    x11Apps: [] as X11App[],
+    notices: [] as [string, string][]
   }
   const core = new Core(
     {
@@ -63,6 +64,7 @@ function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi
       termData: (id, d) => events.data.set(id, (events.data.get(id) ?? '') + d.toString('utf8')),
       termExit: (id, info) => events.exits.set(id, info),
       termPrompt: (id, k) => events.prompts.push([id, k]),
+      termNotice: (id, k) => events.notices.push([id, k]),
       transfer: () => undefined,
       forwards: (l) => (events.forwards = l),
       sudoRun: (e) => events.sudo.push(`${e.type}:${e.data ?? e.code}`),
@@ -499,6 +501,17 @@ describe.skipIf(!RUN || !HAS_X)('X11 forwarding over SSH (needs test sshd + Xvfb
     const x = core.connInfo('x1').x11!
     expect(x).toMatchObject({ enabled: true, refused: false, display: `localhost:${num}`, rejected: 0 })
     expect(x.total).toBeGreaterThanOrEqual(1)
+  })
+
+  it('explains "Can\'t open display" in terminals opened without X11 (or with DISPLAY removed)', async () => {
+    core.setX11Enabled('x1', false)
+    await core.openTerminal('x1', 'xt-off', { cols: 100, rows: 30, initialCommand: 'xclock' })
+    await waitFor(() => events.notices.some(([id, k]) => id === 'xt-off' && k === 'x11-off'), 10000)
+    core.setX11Enabled('x1', true)
+    await core.openTerminal('x1', 'xt-on', { cols: 100, rows: 30, initialCommand: 'env -u DISPLAY xclock' })
+    await waitFor(() => events.notices.some(([id, k]) => id === 'xt-on' && k === 'x11-fail'), 10000)
+    core.termClose('xt-off')
+    core.termClose('xt-on')
   })
 
   it('rejects X connections that do not carry our cookie', async () => {

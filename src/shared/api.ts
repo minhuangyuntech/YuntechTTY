@@ -1,5 +1,6 @@
 import type { CmdLang } from './cmd'
 import type {
+  TermNotice,
   X11App,
   X11Check,
   X11Defaults,
@@ -74,6 +75,7 @@ export interface YtApi {
     onData(cb: (termId: string, data: Uint8Array) => void): Unsub
     onExit(cb: (termId: string, info: TermExitInfo) => void): Unsub
     onPrompt(cb: (termId: string, kind: PromptKind | null) => void): Unsub
+    onNotice(cb: (termId: string, kind: TermNotice) => void): Unsub
   }
   fs: {
     list(connId: string, dir: string, sudo?: boolean): Promise<FileEntry[]>

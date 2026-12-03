@@ -566,6 +566,11 @@ export class SshConnection extends EventEmitter {
   // ---------- channels ----------
 
   async shell(cols: number, rows: number): Promise<ClientChannel> {
+    return (await this.openShell(cols, rows)).ch
+  }
+
+  /** 開啟互動 shell；x11 表示這個 channel 是否成功要求了 X11 轉送 */
+  async openShell(cols: number, rows: number): Promise<{ ch: ClientChannel; x11: boolean }> {
     const c = this.requireClient()
     const open = (x11: boolean): Promise<ClientChannel> =>
       new Promise((resolve, reject) => {
@@ -577,7 +582,7 @@ export class SshConnection extends EventEmitter {
       })
     if (this.params.x11 && !this.x11Refused) {
       try {
-        return await open(true)
+        return { ch: await open(true), x11: true }
       } catch (e) {
         if (!/X11/i.test((e as Error).message)) throw toYtError(e, '無法開啟終端機')
         // 伺服器不允許 X11：照樣開終端機，並在介面提示原因
@@ -585,7 +590,7 @@ export class SshConnection extends EventEmitter {
       }
     }
     try {
-      return await open(false)
+      return { ch: await open(false), x11: false }
     } catch (e) {
       throw toYtError(e, '無法開啟終端機')
     }

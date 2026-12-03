@@ -767,6 +767,21 @@ input[type='checkbox'] {
   border-bottom: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
   font-weight: 600;
 }
+.prompt-bar.x11-notice {
+  background: var(--accent-bg);
+  color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.prompt-bar.x11-notice > svg:first-child {
+  flex: none;
+  color: var(--accent);
+}
+.prompt-bar.x11-notice > .btn {
+  flex: none;
+  white-space: nowrap;
+}
 .search-bar {
   background: var(--bg-1);
   border-bottom: 1px solid var(--border);

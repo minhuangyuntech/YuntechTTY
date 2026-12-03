@@ -61,6 +61,10 @@ export function ProfileDialog(): React.JSX.Element | null {
       }
       const saved = await api.profiles.save(input)
       await refreshProfiles()
+      // 已連線的工作階段立即套用 X11 設定（之後新開的分頁生效）
+      for (const c of Object.values(useStore.getState().conns))
+        if (c.profileId === saved.id && c.status === 'connected' && !!c.x11?.enabled !== !!saved.x11)
+          await api.x11.setEnabled(c.id, !!saved.x11).catch(() => undefined)
       close()
       if (andConnect) void connect(saved.id)
     } catch (e) {

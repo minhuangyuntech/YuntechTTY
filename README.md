@@ -203,6 +203,8 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
    - **Linux**：桌面本身就是 X 伺服器（Wayland 桌面透過 XWayland），不需另外安裝。
 2. 開啟「設定 → X11 轉送」，按 **「測試本機 X 伺服器」**，看到「已連線到 …」就可以了。「本機 X 顯示」留空會自動判斷（Windows 為 `localhost:0.0`，其他系統讀 `$DISPLAY`）。
 3. **在終端機使用**：在連線設定的「進階設定」勾選 **「X11 轉送」**（或在「工具 → X11 圖形程式」勾選），之後新開的終端機分頁會有 `DISPLAY`，直接輸入 `gedit`、`matlab &` 等指令即可。
+   - **只有勾選之後新開的分頁才有效。** `DISPLAY` 在分頁開啟時就決定了，已開著的分頁無法事後補上。在這種分頁執行圖形程式出現「Can't open display」時，分頁上方會說明原因，並提供「開新的終端機分頁」或「啟用 X11 並開新分頁」按鈕。
+   - `sudo -i`／`su` 的 root shell 與勾選前建立的 tmux 工作階段，也不會帶入 `DISPLAY`。
 4. **不開終端機直接啟動**：在「工具 → X11 圖形程式」輸入指令按「啟動」，或按 `xeyes`／`xclock` 測試。清單會顯示程式的狀態與輸出，可隨時停止。這種方式不需要先在連線設定開啟 X11。
 5. 沒有出現視窗時，按 **「診斷」**，會依序檢查：
    - 本機 X 伺服器是否在執行
@@ -257,7 +259,7 @@ scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 60 項測試（含 X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 62 項測試（含 X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
 

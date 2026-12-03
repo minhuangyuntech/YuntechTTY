@@ -19,6 +19,7 @@ import {
   probeXServer,
   rewriteSetup
 } from '../src/main/core/x11'
+import { NO_DISPLAY_RE } from '../src/main/core/terminal'
 
 /** 組出 Xauthority 檔案內容 */
 function xauthEntry(family: number, address: Buffer, number: string, name: string, data: Buffer): Buffer {
@@ -41,6 +42,19 @@ describe('X11 display parsing', () => {
     expect(() => parseDisplay('nonsense', 'linux')).toThrow(/X11_DISPLAY/)
     expect(defaultDisplay({ platform: 'win32', env: {} })).toBe('localhost:0.0')
     expect(defaultDisplay({ platform: 'linux', env: { DISPLAY: ':1' } })).toBe(':1')
+  })
+
+  it('recognises "cannot open display" messages from common toolkits', () => {
+    for (const m of [
+      'Error: Can\'t open display: ',
+      '(gedit:4242): Gtk-WARNING **: 10:00:00.000: cannot open display: ',
+      'qt.qpa.xcb: could not connect to display ',
+      'Error: no DISPLAY environment variable specified',
+      '_tkinter.TclError: no display name and no $DISPLAY environment variable',
+      'Unable to open display'
+    ])
+      expect(NO_DISPLAY_RE.test(m)).toBe(true)
+    expect(NO_DISPLAY_RE.test('export DISPLAY=:0')).toBe(false)
   })
 
   it('finds local X servers to auto-start', () => {

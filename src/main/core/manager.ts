@@ -12,6 +12,7 @@ import type {
   SudoRunEvent,
   TermExitInfo,
   TermOpenOptions,
+  TermNotice,
   TmuxSession,
   CommandDoc,
   TranscriptCursor,
@@ -38,6 +39,7 @@ export interface CoreEvents {
   termData(termId: string, data: Buffer): void
   termExit(termId: string, info: TermExitInfo): void
   termPrompt(termId: string, kind: PromptKind | null): void
+  termNotice?(termId: string, kind: TermNotice): void
   transfer(info: TransferInfo): void
   forwards(list: ActiveForward[]): void
   sudoRun(ev: SudoRunEvent): void
@@ -207,7 +209,7 @@ export class Core {
   async openTerminal(connId: string, termId: string, opts: TermOpenOptions): Promise<void> {
     const conn = this.conn(connId)
     if (this.terms.has(termId)) this.terms.get(termId)!.close()
-    const ch = await conn.shell(opts.cols || 80, opts.rows || 24)
+    const { ch, x11 } = await conn.openShell(opts.cols || 80, opts.rows || 24)
     const t = new TerminalSession(
       termId,
       conn,
@@ -218,9 +220,10 @@ export class Core {
           if (this.terms.get(id) === t) this.terms.delete(id)
           this.ev.termExit(id, info)
         },
-        prompt: (id, kind) => this.ev.termPrompt(id, kind)
+        prompt: (id, kind) => this.ev.termPrompt(id, kind),
+        notice: (id, kind) => this.ev.termNotice?.(id, kind)
       },
-      { initialCommand: opts.initialCommand, autoSudo: opts.autoSudo }
+      { initialCommand: opts.initialCommand, autoSudo: opts.autoSudo, x11 }
     )
     this.terms.set(termId, t)
   }
