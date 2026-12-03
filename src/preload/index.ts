@@ -106,6 +106,18 @@ const api: YtApi = {
     remove: (c, id) => inv('fwd:remove', c, id),
     onChange: (cb) => on('fwd:list', cb)
   },
+  x11: {
+    defaults: () => inv('x11:defaults'),
+    probe: (cfg) => inv('x11:probe', cfg),
+    start: (cfg) => inv('x11:start', cfg),
+    apps: () => inv('x11:apps'),
+    launch: (c, id, cmd) => inv('x11:launch', c, id, cmd),
+    stop: (id) => inv('x11:stop', id),
+    dismiss: (id) => inv('x11:dismiss', id),
+    diagnose: (c) => inv('x11:diagnose', c),
+    setEnabled: (c, on) => inv('x11:setEnabled', c, on),
+    onApps: (cb) => on('x11:apps', cb)
+  },
   local: {
     open: () => inv('local:open'),
     read: (p) => inv('local:read', p),

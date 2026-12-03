@@ -29,6 +29,7 @@
 │   transfer.ts    上傳／下載（資料夾遞迴、進度、覆寫確認）                 │
 │   remote-env.ts  偵測互動式 PATH、AI 代理、tmux                           │
 │   forward.ts     本機連接埠轉送                                           │
+│   x11.ts         X11 轉送：cookie 驗證與替換、本機 X 伺服器、Xauthority   │
 │   hostkeys.ts    指紋計算、OpenSSH known_hosts（含 hashed）比對           │
 │   encoding.ts    UTF-8／BOM／UTF-16／Big5 解碼與編碼                      │
 └──────────────────────────────────▲─────────────────────────────────────────┘
@@ -148,11 +149,43 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - **其他 AI task**：`explain`、`doc`、`error` 的提示詞都在 `core/ai.ts`，輸出為 Markdown；回覆中的程式碼區塊附有「插入終端機／複製」按鈕。
 - **速查**：`shared/cheatsheet.ts` 是離線資料，`<…>` 為需要自行替換的部分。
 
+## X11 轉送
+
+```
+遠端 xeyes ──X 協定──▶ sshd（DISPLAY=localhost:10.0，xauth 中是假 cookie）
+                          │ 開一條 x11 channel 回來
+                          ▼
+         SshConnection.x11（X11Forwarder）
+           1. 讀取 setup 封包（12 位元組標頭 + 驗證名稱 + 驗證資料，大小端都支援）
+           2. cookie 必須是這條連線發出的假 cookie（timingSafeEqual），不符就回覆 X 協定的「Failed」並關閉
+           3. 換成本機 Xauthority 中的真 cookie（找不到就不帶驗證）
+           4. 連到本機 X 伺服器（unix socket 或 TCP 6000+n），雙向 pipe
+                          ▼
+         本機 X 伺服器（Linux 桌面、XQuartz、VcXsrv／Xming／X410）
+```
+
+- **要求 X11**：`shell()`／`exec()` 帶上 ssh2 的 `x11: { cookie, protocol: 'MIT-MAGIC-COOKIE-1', screen }`。sshd 會呼叫 xauth 把假 cookie 寫進遠端的 `~/.Xauthority`，並設定 `DISPLAY`。ssh2 只會轉交「有要求過 X11 的連線」的回連，其餘自動拒絕。
+- **伺服器拒絕**：`X11Forwarding no` 或沒有 xauth 時，x11-req 會失敗。此時終端機照樣開啟，只是沒有 X11；連線記下 `x11Refused`，介面提示原因，之後的分頁也不再要求。在工具面板切換開關會清除這個狀態，讓修好設定的使用者可以重試。
+- **本機顯示**：`parseDisplay()` 支援 `:0`（`/tmp/.X11-unix/X0`，Linux 另試抽象 socket）、`localhost:0.0`（TCP 6000）、`host:n`、XQuartz 的 launchd socket 路徑。Windows 預設 `localhost:0.0`。
+- **Xauthority**：直接解析二進位檔（不需要本機 xauth 指令），比對規則與 xauth 相同，優先順序為本機主機名稱 > 萬用 > IP。
+- **自動啟動**：連不上本機 X 伺服器（ECONNREFUSED／ENOENT）且設定允許時，Windows 會在 Program Files 尋找 VcXsrv（`:0 -multiwindow -clipboard -wgl`）或 Xming，macOS 則執行 `open -a XQuartz`，最多等 15 秒。同時有多條回連時只會啟動一次。
+- **測試本機 X 伺服器**（`probeXServer`）：實際做一次 X 協定握手，回報廠商字串與螢幕大小；被拒絕時顯示伺服器給的原因（例如 Authorization required）。
+- **直接啟動圖形程式**（`Core.launchX11App`）：
+  - 以 `exec sh -c '…'` 在獨立的 exec channel 執行，不占用一般指令的同時執行數上限。
+  - 第一行輸出 `$$`。sshd 會讓 session 的子程序成為行程群組領頭，停止時就能對整個群組送 `kill -TERM -- -PID`。
+  - 保留最後 4 KB 的輸出；結束碼 127（找不到指令）與「cannot open display」會附上提示。
+- **診斷**（`Core.diagnoseX11`）依序檢查：
+  - 本機握手
+  - 以 x11 exec 讀 `$DISPLAY`
+  - 失敗時再讀 `command -v xauth` 與 sshd_config 中的 X11 設定
+  - 端對端測試：依序嘗試 xdpyinfo、xset、python tkinter
+
 ## 安全性重點
 
 - 介面程序開啟 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`；正式版加上 CSP；`will-navigate` 一律阻擋；外部連結只允許 http(s)，並以系統瀏覽器開啟。
 - Windows／Linux 不設原生選單，避免 Ctrl+C、Ctrl+R、Alt 等加速鍵攔截終端機輸入（例如 Ctrl+R 若觸發重新載入，會讓介面狀態全部消失）。
 - 所有遠端指令中的使用者字串都經過 `shq()`；刪除操作拒絕系統目錄與家目錄本身。
+- X11：每條連線各用一組隨機假 cookie，回連時驗證，拒絕的次數會顯示在工具面板。本機真正的 cookie 只在本機使用。
 
 ## 打包與啟動
 
@@ -166,6 +199,11 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 ## 測試
 
 - `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
+- `tests/x11.test.ts`：
+  - DISPLAY 解析（含 Windows、XQuartz 路徑）與 Xauthority 比對
+  - setup 封包替換：大小端、分段送達、尾端資料保留、錯誤 cookie 拒絕
+  - 自動啟動的程式搜尋
+  - 以真正的 Xvfb（`-auth` 開啟存取控制）測試握手、cookie 替換，以及轉送器拒絕陌生連線
 - `tests/store.test.ts`：模擬 `safeStorage`，驗證舊版 OpenRouter 設定自動遷移（設定與加密金鑰）以及 `OPENROUTER_API_KEY` 環境變數。
 - `tests/ai.test.ts`：以假的 HTTP 伺服器驗證 Anthropic、OpenAI 與 OpenRouter 的 SSE 串流（含事件被切成兩段送達）、OpenRouter 識別標頭、標頭與請求內容、錯誤訊息；模型清單（Anthropic 分頁、OpenAI 排除非對話模型、OpenRouter 價格換算）、連線測試（OpenRouter `/key` 額度、模型不在清單的提醒、錯誤金鑰、非 JSON、無法連線）；以及三家代理紀錄格式的解析與增量讀取。
 - `tests/core.test.ts`（vitest）：對真實 sshd 執行 26 項整合測試，涵蓋：
@@ -177,13 +215,22 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 連接埠轉送、圖片上傳、斷線事件
   - 遠端文件查詢（精簡版系統改用 --help、shell 內建指令、pydoc、查無資料與不合法名稱）、遠端環境摘要
   - 遠端紀錄的增量讀取與 cwd 比對（含前綴相同的目錄不得誤判）、tmux 畫面擷取、遠端 `claude -p`
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
-- `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd（2222 密碼／金鑰、2223 僅 kbd-interactive）、假代理與加密金鑰，CI 也使用它。
+  - X11（另需 Xvfb）：
+    - 終端機取得 DISPLAY，xdpyinfo 經 sshd 與轉送器連到本機 Xvfb
+    - 遠端用 Python 送錯誤 cookie，確認被拒絕
+    - 直接啟動 xeyes、確認視窗出現在 Xvfb，並停止
+    - 找不到程式時的提示
+    - 診斷全部通過
+    - `X11Forwarding no` 的伺服器：終端機仍可開啟，診斷說明原因
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、啟用轉送、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
+- `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd、假代理與加密金鑰，並安裝 xauth、x11-apps、x11-utils、Xvfb；CI 也使用它。
+  - 2222：密碼／金鑰，允許 X11 轉送
+  - 2223：僅 keyboard-interactive，不允許 X11 轉送
 
 ## 未來規劃
 
 - 本機終端機（node-pty）、分割窗格、廣播輸入
-- 遠端轉送（-R）、SOCKS 動態轉送、X11
+- 遠端轉送（-R）、SOCKS 動態轉送；X11 的「不受信任」模式（X SECURITY 擴充）
 - 同一主機自動開第二條連線，突破 MaxSessions 限制
 - 代理工作階段清單（顯示目前模型、token 用量等，需各代理提供 API）
 - 英文介面（i18n）

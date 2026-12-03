@@ -1197,6 +1197,84 @@ input[type='checkbox'] {
   color: var(--root);
   margin-left: 4px;
 }
+.sb-x11 {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  color: var(--text-dim);
+}
+.sb-x11.on {
+  color: var(--accent);
+}
+.sb-x11.warn {
+  color: var(--warn);
+}
+
+/* ---------- X11 ---------- */
+.x11-section .input-btn input {
+  min-width: 0;
+}
+.x11-checks {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.x11-checks li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 12px;
+}
+.x11-checks li > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.x11-checks .ok {
+  color: var(--accent);
+}
+.x11-checks .err {
+  color: var(--danger);
+}
+.x11-checks .pre,
+.x11-app-out {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.x11-app {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.x11-app-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.x11-app-head code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.x11-app-head .chip.err {
+  color: var(--danger);
+}
+.x11-app-out {
+  margin: 0;
+  font-size: 11px;
+  max-height: 96px;
+  overflow: auto;
+  color: var(--text-dim);
+  font-family: var(--mono);
+}
 
 /* ---------- welcome ---------- */
 .welcome {

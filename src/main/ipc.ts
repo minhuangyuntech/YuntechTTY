@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
-import type { AiKeyProvider, AiProbeOverride, AiRunRequest, PortForwardSpec, ProfileInput, PromptKind, Settings, TermOpenOptions, TranscriptCursor } from '@shared/types'
+import type { AiKeyProvider, AiProbeOverride, AiRunRequest, PortForwardSpec, X11Defaults, X11Settings, ProfileInput, PromptKind, Settings, TermOpenOptions, TranscriptCursor } from '@shared/types'
 import type { AiService } from './ai-service'
 import { decodeText, encodeText } from './core/encoding'
 import { toYtError, YtError } from './core/errors'
@@ -9,6 +9,7 @@ import type { Core } from './core/manager'
 import type { PromptBroker } from './prompts'
 import { readUserSshConfig } from './sshconfig'
 import type { Store } from './store'
+import { defaultDisplay, findLocalXServer, probeXServer, startLocalXServer, xauthorityPath } from './core/x11'
 
 type Fn = (...args: never[]) => unknown
 
@@ -104,6 +105,7 @@ export function registerIpc(deps: {
         username: h.user ?? process.env.USER ?? process.env.USERNAME ?? 'root',
         auth: h.identityFile ? 'key' : 'auto',
         keyPath: h.identityFile,
+        x11: h.forwardX11 || undefined,
         group: '~/.ssh/config'
       })
       ids.set(h.alias, p.id)
@@ -218,6 +220,27 @@ export function registerIpc(deps: {
   handle('fwd:list', () => core.listForwards())
   handle('fwd:add', (c: string, spec: PortForwardSpec) => core.addForward(c, spec))
   handle('fwd:remove', (c: string, id: string) => core.removeForward(c, id))
+
+  // ---------- X11 ----------
+  handle('x11:defaults', (): X11Defaults => ({
+    platform: process.platform,
+    display: defaultDisplay(),
+    xauthority: xauthorityPath(),
+    server: findLocalXServer()?.name ?? null
+  }))
+  handle('x11:probe', (cfg?: Partial<X11Settings>) => probeXServer({ ...store.settings.x11, ...(cfg ?? {}) }))
+  handle('x11:start', async (cfg?: Partial<X11Settings>) => {
+    const c = { ...store.settings.x11, ...(cfg ?? {}) }
+    const r = await startLocalXServer(c)
+    const probe = await probeXServer(c)
+    return { started: r.started, probe }
+  })
+  handle('x11:apps', () => core.listX11Apps())
+  handle('x11:launch', (c: string, id: string, cmd: string) => core.launchX11App(c, id, cmd))
+  handle('x11:stop', (id: string) => core.stopX11App(id))
+  handle('x11:dismiss', (id: string) => core.dismissX11App(id))
+  handle('x11:diagnose', (c: string) => core.diagnoseX11(c))
+  handle('x11:setEnabled', (c: string, on: boolean) => core.setX11Enabled(c, on))
 
   // ---------- local files（本機編輯器） ----------
   const readLocal = async (p: string) => {

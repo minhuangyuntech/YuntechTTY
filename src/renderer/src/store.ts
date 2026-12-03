@@ -3,6 +3,7 @@ import { allAgents, DEFAULT_SETTINGS } from '@shared/agents'
 import { buildAgentCommand, errorCode, errorMessage, posix, sanitizeTmuxName, shq } from '@shared/shell'
 import type {
   ActiveForward,
+  X11App,
   AgentDef,
   ConnInfo,
   Profile,
@@ -113,6 +114,7 @@ interface State {
   filesCwd: Record<string, string>
   transfers: TransferInfo[]
   forwards: ActiveForward[]
+  x11Apps: X11App[]
   toasts: Toast[]
   dialogs: DialogReq[]
   prompts: PromptRequest[]
@@ -136,6 +138,7 @@ export const useStore = create<State>(() => ({
   filesCwd: {},
   transfers: [],
   forwards: [],
+  x11Apps: [],
   toasts: [],
   dialogs: [],
   prompts: [],
@@ -210,12 +213,13 @@ let initialized = false
 export async function init(): Promise<void> {
   if (initialized) return
   initialized = true
-  const [info, profiles, settings, conns, forwards] = await Promise.all([
+  const [info, profiles, settings, conns, forwards, x11Apps] = await Promise.all([
     api.app.info(),
     api.profiles.list(),
     api.settings.get(),
     api.conn.list(),
-    api.fwd.list()
+    api.fwd.list(),
+    api.x11.apps()
   ])
   set({
     ready: true,
@@ -224,7 +228,8 @@ export async function init(): Promise<void> {
     profiles,
     settings,
     conns: Object.fromEntries(conns.map((c) => [c.id, c])),
-    forwards
+    forwards,
+    x11Apps
   })
   try {
     const w = Number(localStorage.getItem('yt.sideWidth'))
@@ -234,6 +239,10 @@ export async function init(): Promise<void> {
   }
 
   api.conn.onStatus((info) => {
+    // X11 出現新的問題（本機 X 伺服器沒開、伺服器拒絕等）時提示一次
+    const prevErr = get().conns[info.id]?.x11?.lastError
+    const err = info.x11?.lastError
+    if (err && err !== prevErr) toast(`X11：${err}`, 'warn')
     set((s) => {
       const conns = { ...s.conns }
       if (info.status === 'disconnected' && !s.conns[info.id]) return {}
@@ -250,6 +259,7 @@ export async function init(): Promise<void> {
     })
   )
   api.fwd.onChange((list) => set({ forwards: list }))
+  api.x11.onApps((list) => set({ x11Apps: list }))
   api.prompts.onRequest((req) => set((s) => ({ prompts: [...s.prompts, req] })))
 }
 

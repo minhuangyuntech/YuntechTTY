@@ -16,7 +16,10 @@ import type {
   CommandDoc,
   TranscriptCursor,
   TranscriptRead,
-  TransferInfo
+  TransferInfo,
+  X11App,
+  X11Check,
+  X11Settings
 } from '@shared/types'
 import { SshConnection, type ConnectParams, type KnownHostsStore, type UiBridge } from './connection'
 import { YtError } from './errors'
@@ -28,6 +31,7 @@ import { commandContext, commandHelp } from './cmdhelp'
 import type { CmdLang } from '@shared/cmd'
 import { TerminalSession } from './terminal'
 import { Transfers } from './transfer'
+import { probeXServer } from './x11'
 
 export interface CoreEvents {
   connStatus(info: ConnInfo): void
@@ -37,6 +41,7 @@ export interface CoreEvents {
   transfer(info: TransferInfo): void
   forwards(list: ActiveForward[]): void
   sudoRun(ev: SudoRunEvent): void
+  x11Apps?(list: X11App[]): void
 }
 
 export interface ResolvedProfile extends ConnectParams {
@@ -59,7 +64,17 @@ export interface CoreDeps {
   sshDir?: string
   disableAgent?: boolean
   fallbackEncoding?(): string
+  x11Config?(): Partial<X11Settings>
 }
+
+interface X11AppEntry {
+  info: X11App
+  conn: SshConnection
+  ch?: ClientChannel
+}
+
+/** 啟動的圖形程式輸出只保留最後這麼多字元 */
+const X11_OUTPUT_TAIL = 4000
 
 interface ConnEntry {
   conn: SshConnection
@@ -75,6 +90,7 @@ export class Core {
   private conns = new Map<string, ConnEntry>()
   private terms = new Map<string, TerminalSession>()
   private sudoRuns = new Map<string, ClientChannel>()
+  private x11Apps = new Map<string, X11AppEntry>()
   readonly transfers: Transfers
 
   constructor(
@@ -101,7 +117,13 @@ export class Core {
       error: e.conn.error,
       homeDir: e.conn.homeDir,
       sudoCached: e.conn.sudoCached,
-      color: e.color
+      color: e.color,
+      x11: {
+        enabled: !!p.x11,
+        display: e.conn.x11.display(),
+        refused: e.conn.x11Refused,
+        ...e.conn.x11.status()
+      }
     }
   }
 
@@ -126,13 +148,15 @@ export class Core {
         remember: (k, v) => this.deps.profiles.remember(profileId, k, v),
         readOpenSshKnownHosts: this.deps.readOpenSshKnownHosts,
         sshDir: this.deps.sshDir,
-        disableAgent: this.deps.disableAgent
+        disableAgent: this.deps.disableAgent,
+        x11Config: () => this.deps.x11Config?.() ?? {}
       })
       const e: ConnEntry = { conn, profileId, color: params.color, forwards: new Map(), resume: new Set() }
       entry = e
       this.conns.set(connId, e)
       conn.on('status', () => this.emitConn(connId))
       conn.on('sudo', () => this.emitConn(connId))
+      conn.on('x11', () => this.emitConn(connId))
       conn.on('closed', () => {
         for (const t of this.terms.values()) if (t.conn === conn) t.markDisconnected()
         for (const [id, f] of e.forwards) {
@@ -365,6 +389,184 @@ export class Core {
   }
 
   /** 在遠端以使用者的互動式 PATH 執行 AI CLI（例如 claude -p），內容由 stdin 提供 */
+  // ---------- X11 圖形程式 ----------
+
+  /** 切換此連線之後開啟的終端機是否要求 X11（同時清除先前「伺服器拒絕」的狀態，讓使用者修好設定後可重試） */
+  setX11Enabled(connId: string, on: boolean): void {
+    const c = this.conn(connId)
+    c.params = { ...c.params, x11: on }
+    c.x11Refused = false
+    c.x11.setError(undefined)
+  }
+
+  listX11Apps(): X11App[] {
+    return [...this.x11Apps.values()].map((e) => e.info)
+  }
+
+  private emitX11Apps(): void {
+    this.ev.x11Apps?.(this.listX11Apps())
+  }
+
+  /**
+   * 以 X11 轉送在遠端啟動圖形程式（不需開終端機）。程式在自己的 exec channel 中執行，
+   * 第一行輸出 PID（sshd 會讓它成為行程群組領頭），停止時對整個群組送 TERM。
+   * 等到程式真的開始（或立即失敗）才回傳。
+   */
+  async launchX11App(connId: string, appId: string, command: string): Promise<X11App> {
+    const c = this.conn(connId)
+    const cmd = command.trim()
+    if (!cmd) throw new YtError('EMPTY', '請輸入要執行的程式')
+    const ipath = await interactivePath(c)
+    const script =
+      `echo "__YTPID__$$"; cd "$HOME" 2>/dev/null; ` +
+      `${ipath ? `PATH=${shq(ipath)}:"$PATH"; ` : ''}PATH="$PATH:$HOME/.local/bin"; export PATH; ${cmd}`
+    const entry: X11AppEntry = {
+      conn: c,
+      info: { id: appId, connId, command: cmd, status: 'starting', output: '', startedAt: Date.now() }
+    }
+    this.x11Apps.set(appId, entry)
+    this.emitX11Apps()
+    const update = (patch: Partial<X11App>): void => {
+      entry.info = { ...entry.info, ...patch }
+      this.emitX11Apps()
+    }
+    const append = (text: string): void => {
+      if (!text) return
+      const out = (entry.info.output + text).slice(-X11_OUTPUT_TAIL)
+      update({ output: out })
+    }
+    let settle: (() => void) | null = null
+    const started = new Promise<void>((resolve) => (settle = resolve))
+    const done = (): void => {
+      settle?.()
+      settle = null
+    }
+    const dec = new StringDecoder('utf8')
+    let head = ''
+    c.exec(`exec sh -c ${shq(script)}`, {
+      x11: true,
+      noSlot: true,
+      collect: false,
+      onChannel: (ch) => {
+        entry.ch = ch
+        ch.end()
+      },
+      onStdout: (d) => {
+        const s = dec.write(d)
+        if (entry.info.pid === undefined) {
+          head += s
+          const m = /__YTPID__(\d+)\r?\n/.exec(head)
+          if (!m) return
+          update({ pid: Number(m[1]), status: 'running' })
+          append(head.slice(m.index + m[0].length))
+          // 等一下再回報「已啟動」，指令不存在等立即失敗的情況才來得及反映
+          setTimeout(done, 600)
+          return
+        }
+        append(s)
+      },
+      onStderr: (d) => append(d.toString('utf8'))
+    })
+      .then((r) => {
+        let out = entry.info.output
+        if (r.code === 127) out += '\n（找不到指令。Ubuntu／Debian 可用 sudo apt install x11-apps 安裝 xeyes、xclock 等測試程式）'
+        if (/cannot open display|can't open display|unable to open display/i.test(out))
+          out += '\n（無法開啟畫面：請在「診斷」確認本機 X 伺服器與遠端 X11 設定）'
+        update({ status: 'exited', code: r.code, signal: r.signal, endedAt: Date.now(), output: out.slice(-X11_OUTPUT_TAIL) })
+      })
+      .catch((e) => update({ status: 'error', endedAt: Date.now(), output: (entry.info.output + '\n' + (e as Error).message.replace(/^\[\w+\]\s*/, '')).trim() }))
+      .finally(() => {
+        entry.ch = undefined
+        done()
+      })
+    await Promise.race([started, new Promise((r) => setTimeout(r, 8000))])
+    return entry.info
+  }
+
+  async stopX11App(appId: string): Promise<void> {
+    const e = this.x11Apps.get(appId)
+    if (!e || (e.info.status !== 'running' && e.info.status !== 'starting')) return
+    const pid = e.info.pid
+    if (pid && e.conn.status === 'connected') {
+      await e.conn.execText(`kill -TERM -- -${pid} 2>/dev/null || kill -TERM ${pid} 2>/dev/null`, 10000).catch(() => undefined)
+      setTimeout(() => e.ch?.close(), 3000)
+    } else e.ch?.close()
+  }
+
+  dismissX11App(appId: string): void {
+    const e = this.x11Apps.get(appId)
+    if (!e || e.info.status === 'running' || e.info.status === 'starting') return
+    this.x11Apps.delete(appId)
+    this.emitX11Apps()
+  }
+
+  /** 逐項檢查 X11 轉送：本機 X 伺服器 → 遠端 sshd 是否允許 → xauth → 端對端 */
+  async diagnoseX11(connId: string): Promise<X11Check[]> {
+    const c = this.conn(connId)
+    const checks: X11Check[] = []
+    const probe = await probeXServer(this.deps.x11Config?.() ?? {})
+    checks.push({ ok: probe.ok, label: '本機 X 伺服器', detail: probe.message })
+    let display = ''
+    try {
+      const r = await c.exec(`printf '__D__%s\\n' "$DISPLAY"`, { x11: true, timeoutMs: 15000 })
+      display = /__D__(.*)/.exec(r.stdout.toString('utf8'))?.[1].trim() ?? ''
+      checks.push({
+        ok: !!display,
+        label: '遠端允許 X11 轉送',
+        detail: display ? `sshd 已設定 DISPLAY=${display}` : 'sshd 接受了要求，但沒有設定 DISPLAY'
+      })
+    } catch (e) {
+      const info = await c
+        .execText(
+          `command -v xauth 2>/dev/null || ls /usr/bin/xauth /usr/X11R6/bin/xauth /opt/X11/bin/xauth 2>/dev/null | head -n 1; echo __CFG__; ` +
+            `grep -hiE '^[[:space:]]*X11(Forwarding|UseLocalhost)' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null`,
+          15000
+        )
+        .catch(() => null)
+      const [xauth = '', cfg = ''] = (info?.stdout ?? '').split('__CFG__').map((x) => x.trim())
+      const cfgLine = cfg.split('\n').map((l) => l.trim()).filter(Boolean).join('；')
+      const looksOn = /x11forwarding\s+yes/i.test(cfg) && !/x11forwarding\s+no/i.test(cfg)
+      checks.push({
+        ok: false,
+        label: '遠端允許 X11 轉送',
+        detail:
+          `${(e as Error).message.replace(/^\[\w+\]\s*/, '').replace(/（可在.*）$/, '')}。` +
+          (cfgLine ? `/etc/ssh/sshd_config 中的設定：${cfgLine}。` : '') +
+          (looksOn
+            ? '設定檔看起來已允許，可能是 sshd 尚未重新載入設定、Match 區塊另有限制、使用了其他設定檔，或缺少 xauth。'
+            : '需由管理員在 /etc/ssh/sshd_config 設定「X11Forwarding yes」，再執行 sudo systemctl reload ssh（或 sshd）。')
+      })
+      checks.push({
+        ok: info ? !!xauth : null,
+        label: '遠端 xauth',
+        detail: xauth ? `已安裝：${xauth}` : info ? '未安裝。Ubuntu／Debian：sudo apt install xauth；RHEL／Rocky：sudo dnf install xorg-x11-xauth' : '無法檢查'
+      })
+    }
+    if (display) {
+      const test =
+        `if command -v xdpyinfo >/dev/null 2>&1; then xdpyinfo 2>&1 | grep -E 'name of display|vendor string|dimensions' ; ` +
+        `elif command -v xset >/dev/null 2>&1; then xset q >/dev/null 2>&1 && echo 'xset q OK' || xset q 2>&1 | head -n 3; ` +
+        `elif command -v python3 >/dev/null 2>&1 && python3 -c 'import tkinter' 2>/dev/null; then ` +
+        `python3 -c 'import tkinter; r=tkinter.Tk(); print("tkinter OK", r.winfo_screenwidth(), "x", r.winfo_screenheight()); r.destroy()' 2>&1 | tail -n 3; ` +
+        `else echo __NOTOOL__; fi`
+      try {
+        const r = await c.exec(test, { x11: true, timeoutMs: 20000 })
+        const out = (r.stdout.toString('utf8') + r.stderr.toString('utf8')).trim()
+        if (out.includes('__NOTOOL__'))
+          checks.push({ ok: null, label: '端對端測試', detail: '略過：遠端沒有 xdpyinfo、xset 或 tkinter。可安裝 x11-utils 後再試，或直接啟動要用的程式' })
+        else
+          checks.push({
+            ok: r.code === 0 && !/unable|cannot|can't|refused|error/i.test(out),
+            label: '端對端測試（遠端程式 → 本機畫面）',
+            detail: out.split('\n').map((l) => l.trim()).join('\n') || `結束碼 ${r.code}`
+          })
+      } catch (e) {
+        checks.push({ ok: false, label: '端對端測試', detail: (e as Error).message.replace(/^\[\w+\]\s*/, '') })
+      }
+    }
+    return checks
+  }
+
   async runRemoteAi(
     connId: string,
     command: string,

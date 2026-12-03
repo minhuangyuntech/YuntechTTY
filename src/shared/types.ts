@@ -36,6 +36,8 @@ export interface Profile {
   /** 跳板主機（ProxyJump），填另一個連線設定的 id */
   jumpProfileId?: string
   forwards?: PortForwardSpec[]
+  /** X11 轉送：終端機中執行的圖形程式顯示在本機 */
+  x11?: boolean
   group?: string
   createdAt: number
   lastUsedAt?: number
@@ -61,6 +63,7 @@ export interface ProfileInput {
   password?: string | null
   passphrase?: string | null
   sudoPassword?: string | null
+  x11?: boolean
 }
 
 export type ConnStatus = 'connecting' | 'connected' | 'disconnected' | 'error'
@@ -77,6 +80,72 @@ export interface ConnInfo {
   homeDir?: string
   sudoCached: boolean
   color?: string
+  x11?: X11ConnStatus
+}
+
+/** 連線的 X11 轉送狀態 */
+export interface X11ConnStatus {
+  /** 連線設定是否為終端機開啟 X11 轉送 */
+  enabled: boolean
+  /** 本機 X 顯示 */
+  display: string
+  /** 目前開著的 X 連線數 */
+  active: number
+  total: number
+  rejected: number
+  /** 伺服器拒絕 X11 轉送（X11Forwarding no 或沒有 xauth） */
+  refused: boolean
+  lastError?: string
+}
+
+export interface X11Settings {
+  /** 本機 X 顯示；空白＝自動（Windows：localhost:0.0；其他：$DISPLAY） */
+  display: string
+  /** Xauthority 檔案；空白＝$XAUTHORITY 或 ~/.Xauthority */
+  xauthority: string
+  /** 需要時自動啟動本機 X 伺服器（VcXsrv、Xming、XQuartz） */
+  autoStart: boolean
+}
+
+export interface X11Probe {
+  ok: boolean
+  display: string
+  target: string
+  message: string
+  vendor?: string
+  width?: number
+  height?: number
+  usedCookie: boolean
+}
+
+export interface X11Defaults {
+  platform: string
+  display: string
+  xauthority: string
+  /** 可自動啟動的本機 X 伺服器名稱 */
+  server: string | null
+}
+
+/** 從「工具 → X11」啟動的遠端圖形程式 */
+export interface X11App {
+  id: string
+  connId: string
+  command: string
+  status: 'starting' | 'running' | 'exited' | 'error'
+  pid?: number
+  code?: number | null
+  signal?: string
+  /** 最近的輸出（stdout＋stderr） */
+  output: string
+  startedAt: number
+  endedAt?: number
+}
+
+export interface X11Check {
+  /** null＝略過 */
+  ok: boolean | null
+  label: string
+  detail: string
 }
 
 export type FileType = 'file' | 'dir' | 'link' | 'other'
@@ -338,4 +407,5 @@ export interface Settings {
   customAgents: AgentDef[]
   showHiddenFiles: boolean
   ai: AiSettings
+  x11: X11Settings
 }

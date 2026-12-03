@@ -3,6 +3,7 @@ import { Trash2, X } from 'lucide-react'
 import type { Settings } from '@shared/types'
 import { api, dialogs, saveSettings, useStore } from '../store'
 import { AiSettingsSection } from './AiSettings'
+import { X11SettingsSection } from './X11Panel'
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useStore((s) => s.settingsOpen)
@@ -113,6 +114,8 @@ export function SettingsDialog(): React.JSX.Element | null {
           </label>
 
           <AiSettingsSection />
+
+          <X11SettingsSection />
 
           <h4>已知主機（主機金鑰指紋）</h4>
           {hosts.length === 0 && <div className="muted small">尚無記錄。</div>}

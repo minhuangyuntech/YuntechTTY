@@ -14,9 +14,13 @@ import {
   type SFTPWrapper
 } from 'ssh2'
 import { shq } from '@shared/shell'
-import type { AuthMethod, ConnStatus, HostKeyDecision, SecretAnswer } from '@shared/types'
+import type { AuthMethod, ConnStatus, HostKeyDecision, SecretAnswer, X11Settings } from '@shared/types'
 import { YtError, toYtError } from './errors'
 import { checkOpenSshKnownHosts, fingerprintOf, keyTypeOf } from './hostkeys'
+import { X11Forwarder } from './x11'
+
+export const X11_REFUSED_MSG =
+  '伺服器拒絕 X11 轉送：遠端 sshd 沒有開啟 X11Forwarding，或沒有安裝 xauth（可在「工具 → X11 圖形程式 → 診斷」檢查）'
 
 export interface UiBridge {
   verifyHostKey(info: {
@@ -68,6 +72,8 @@ export interface ConnectParams {
   sudoUseLoginPassword: boolean
   keepaliveSec?: number
   jump?: ConnectParams
+  /** 終端機開啟 X11 轉送 */
+  x11?: boolean
 }
 
 export interface ConnectionHooks {
@@ -80,10 +86,16 @@ export interface ConnectionHooks {
   sshDir?: string
   /** 測試用：不使用 ssh-agent */
   disableAgent?: boolean
+  /** 本機 X11 設定（顯示、Xauthority、自動啟動） */
+  x11Config?(): Partial<X11Settings>
   debug?(msg: string): void
 }
 
 export interface ExecOptions {
+  /** 對這個 channel 開啟 X11 轉送 */
+  x11?: boolean
+  /** 不占用同時執行數上限（長時間執行的圖形程式） */
+  noSlot?: boolean
   timeoutMs?: number
   maxBytes?: number
   onStdout?(d: Buffer): void
@@ -170,6 +182,9 @@ export class SshConnection extends EventEmitter {
   status: ConnStatus = 'disconnected'
   error?: string
   homeDir?: string
+  readonly x11: X11Forwarder
+  /** 伺服器拒絕 X11 轉送後，本次連線的終端機不再要求 */
+  x11Refused = false
   private sftpP: Promise<SFTPWrapper> | null = null
   private jumpConn?: SshConnection
   private execSlots = new Semaphore(4)
@@ -191,6 +206,8 @@ export class SshConnection extends EventEmitter {
     public readonly hooks: ConnectionHooks
   ) {
     super()
+    this.x11 = new X11Forwarder(() => hooks.x11Config?.() ?? {})
+    this.x11.on('change', () => this.emit('x11'))
   }
 
   get sudoCached(): boolean {
@@ -207,6 +224,7 @@ export class SshConnection extends EventEmitter {
     if (this.status === 'connecting' || this.status === 'connected') return
     this.canceled = false
     this.hostRejected = false
+    this.x11Refused = false
     this.setStatus('connecting')
     try {
       const sock = await this.openSocket()
@@ -227,6 +245,8 @@ export class SshConnection extends EventEmitter {
           if (!ready) reject(lastErr ?? new YtError('CLOSED', '連線在完成驗證前被關閉'))
           else this.handleClose(lastErr)
         })
+        // 只有要求過 X11 的 channel 才會收到回連（ssh2 會自動拒絕其他的）
+        client.on('x11', (_info, accept) => this.x11.handle(accept))
         client.connect(this.buildConfig(sock))
       })
       // 驗證成功：確認密碼
@@ -545,15 +565,35 @@ export class SshConnection extends EventEmitter {
 
   // ---------- channels ----------
 
-  shell(cols: number, rows: number): Promise<ClientChannel> {
+  async shell(cols: number, rows: number): Promise<ClientChannel> {
     const c = this.requireClient()
-    return new Promise((resolve, reject) => {
-      c.shell(
-        { term: 'xterm-256color', cols, rows, width: 0, height: 0 },
-        { env: { COLORTERM: 'truecolor' } } as never,
-        (err, ch) => (err ? reject(toYtError(err, '無法開啟終端機')) : resolve(ch))
-      )
-    })
+    const open = (x11: boolean): Promise<ClientChannel> =>
+      new Promise((resolve, reject) => {
+        c.shell(
+          { term: 'xterm-256color', cols, rows, width: 0, height: 0 },
+          { env: { COLORTERM: 'truecolor' }, ...(x11 ? { x11: this.x11.requestOptions() } : {}) } as never,
+          (err, ch) => (err ? reject(err) : resolve(ch))
+        )
+      })
+    if (this.params.x11 && !this.x11Refused) {
+      try {
+        return await open(true)
+      } catch (e) {
+        if (!/X11/i.test((e as Error).message)) throw toYtError(e, '無法開啟終端機')
+        // 伺服器不允許 X11：照樣開終端機，並在介面提示原因
+        this.markX11Refused()
+      }
+    }
+    try {
+      return await open(false)
+    } catch (e) {
+      throw toYtError(e, '無法開啟終端機')
+    }
+  }
+
+  private markX11Refused(): void {
+    this.x11Refused = true
+    this.x11.setError(X11_REFUSED_MSG)
   }
 
   forwardOut(dstHost: string, dstPort: number, srcHost = '127.0.0.1', srcPort = 0): Promise<ClientChannel> {
@@ -592,11 +632,20 @@ export class SshConnection extends EventEmitter {
 
   async exec(command: string, opts: ExecOptions = {}): Promise<ExecOutput> {
     const client = this.requireClient()
-    const release = await this.execSlots.acquire()
+    const release = opts.noSlot ? () => undefined : await this.execSlots.acquire()
     try {
-      const ch = await new Promise<ClientChannel>((resolve, reject) =>
-        client.exec(command, (err, s) => (err ? reject(toYtError(err, '無法執行指令')) : resolve(s)))
-      )
+      const ch = await new Promise<ClientChannel>((resolve, reject) => {
+        const cb = (err: Error | undefined, s: ClientChannel): void => {
+          if (!err) return resolve(s)
+          if (opts.x11 && /X11/i.test(err.message)) {
+            this.markX11Refused()
+            return reject(new YtError('X11_REFUSED', X11_REFUSED_MSG))
+          }
+          reject(toYtError(err, '無法執行指令'))
+        }
+        if (opts.x11) client.exec(command, { x11: this.x11.requestOptions() } as never, cb)
+        else client.exec(command, cb)
+      })
       opts.onChannel?.(ch)
       const collect = opts.collect ?? !opts.onStdout
       return await new Promise<ExecOutput>((resolve, reject) => {

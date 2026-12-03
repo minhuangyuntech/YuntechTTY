@@ -2,13 +2,16 @@
  * 整合測試：需要本機測試 sshd（見 tests/README.md）。
  * 環境變數 YT_TEST_SSH=1 時才執行，避免在沒有測試伺服器的機器上失敗。
  */
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as http from 'node:http'
+import * as net from 'node:net'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildAgentCommand, posix } from '@shared/shell'
-import type { ActiveForward, HostKeyDecision, PromptKind, TermExitInfo } from '@shared/types'
+import { buildAgentCommand, posix, shq } from '@shared/shell'
+import type { ActiveForward, HostKeyDecision, PromptKind, TermExitInfo, X11App, X11Settings } from '@shared/types'
 import type { KnownHostEntry, UiBridge } from '../src/main/core/connection'
 import { Core, type ResolvedProfile } from '../src/main/core/manager'
 import { detectPrompt } from '../src/main/core/terminal'
@@ -44,14 +47,15 @@ class FakeUi implements UiBridge {
   }
 }
 
-function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi) {
+function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi, extra: { x11Config?: () => Partial<X11Settings> } = {}) {
   const known = new Map<string, KnownHostEntry>()
   const events = {
     data: new Map<string, string>(),
     exits: new Map<string, TermExitInfo>(),
     prompts: [] as [string, PromptKind | null][],
     forwards: [] as ActiveForward[],
-    sudo: [] as string[]
+    sudo: [] as string[],
+    x11Apps: [] as X11App[]
   }
   const core = new Core(
     {
@@ -61,10 +65,12 @@ function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi
       termPrompt: (id, k) => events.prompts.push([id, k]),
       transfer: () => undefined,
       forwards: (l) => (events.forwards = l),
-      sudoRun: (e) => events.sudo.push(`${e.type}:${e.data ?? e.code}`)
+      sudoRun: (e) => events.sudo.push(`${e.type}:${e.data ?? e.code}`),
+      x11Apps: (l) => (events.x11Apps = l)
     },
     {
       ui,
+      x11Config: extra.x11Config,
       knownHosts: { get: (k) => known.get(k), set: (k, v) => known.set(k, v) },
       disableAgent: true,
       sshDir: '/nonexistent',
@@ -442,5 +448,119 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
     await core.openTerminal('c1', 't9', { cols: 80, rows: 24 })
     core.closeConnection('c1')
     await waitFor(() => events.exits.get('t9')?.reason === 'disconnected')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// X11 轉送：遠端圖形程式 → sshd（X11Forwarding yes）→ 我們的轉送器（換 cookie）→ 本機 Xvfb
+// ---------------------------------------------------------------------------
+const HAS_X = spawnSync('sh', ['-c', 'command -v Xvfb && command -v xauth'], { encoding: 'utf8' }).status === 0
+
+describe.skipIf(!RUN || !HAS_X)('X11 forwarding over SSH (needs test sshd + Xvfb)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-x11-ssh-'))
+  const authFile = path.join(dir, 'Xauthority')
+  const num = 50 + Math.floor(Math.random() * 15)
+  let xvfb: ChildProcess
+  const ui = new FakeUi()
+  ui.askKbdInt = async () => [PASS]
+  const { core, events } = makeCore(
+    {
+      x: { auth: 'password', password: PASS, x11: true },
+      nox: { auth: 'password', password: PASS, x11: true, port: Number(process.env.YT_TEST_KBD_PORT || 0) }
+    },
+    ui,
+    { x11Config: () => ({ display: `localhost:${num}`, xauthority: authFile, autoStart: false }) }
+  )
+
+  beforeAll(async () => {
+    spawnSync('xauth', ['-f', authFile, 'add', `:${num}`, '.', randomBytes(16).toString('hex')])
+    xvfb = spawn('Xvfb', [`:${num}`, '-auth', authFile, '-screen', '0', '1024x768x24', '-listen', 'tcp', '-nolisten', 'unix'], { stdio: 'ignore' })
+    for (let i = 0; i < 50; i++) {
+      const up = await new Promise<boolean>((r) => {
+        const s = net.connect(6000 + num, '127.0.0.1', () => (s.destroy(), r(true)))
+        s.on('error', () => r(false))
+      })
+      if (up) break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    await core.openConnection('x', 'x1')
+  })
+  afterAll(() => {
+    core.closeAll()
+    xvfb?.kill()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('terminal gets DISPLAY and X clients reach the local X server', async () => {
+    await core.openTerminal('x1', 'xt', { cols: 120, rows: 30, initialCommand: 'echo "D=[$DISPLAY]"; xdpyinfo | grep -E "vendor string|dimensions"' })
+    await waitFor(() => /D=\[localhost:\d+\.\d+\]/.test(events.data.get('xt') ?? ''), 10000)
+    await waitFor(() => /1024x768 pixels/.test(events.data.get('xt') ?? ''), 10000)
+    expect(events.data.get('xt')).toMatch(/The X\.Org Foundation/)
+    const x = core.connInfo('x1').x11!
+    expect(x).toMatchObject({ enabled: true, refused: false, display: `localhost:${num}`, rejected: 0 })
+    expect(x.total).toBeGreaterThanOrEqual(1)
+  })
+
+  it('rejects X connections that do not carry our cookie', async () => {
+    const script = [
+      'import os, socket',
+      "n = int(os.environ['DISPLAY'].split(':')[1].split('.')[0])",
+      "s = socket.create_connection(('127.0.0.1', 6000 + n))",
+      "s.sendall(b'l\\x00\\x0b\\x00\\x00\\x00\\x12\\x00\\x10\\x00\\x00\\x00MIT-MAGIC-COOKIE-1\\x00\\x00' + os.urandom(16))",
+      'r = s.recv(200)',
+      "print('REPLY', r[0], r[8:8 + r[1]].decode())"
+    ].join('\n')
+    const r = await core.conn('x1').exec(`python3 -c ${shq(script)}`, { x11: true, timeoutMs: 15000 })
+    expect(r.stdout.toString()).toMatch(/REPLY 0 YuntechTTY: X11 connection rejected because of wrong authentication/)
+    await waitFor(() => core.connInfo('x1').x11!.rejected === 1)
+    expect(core.connInfo('x1').x11!.lastError).toMatch(/cookie 不符/)
+  })
+
+  it('launches a GUI app without a terminal, then stops it', async () => {
+    const app = await core.launchX11App('x1', 'a1', 'xeyes -geometry 200x150')
+    expect(app.status).toBe('running')
+    expect(app.pid).toBeGreaterThan(1)
+    await waitFor(() => core.connInfo('x1').x11!.active >= 1)
+    // 視窗確實出現在本機 Xvfb
+    const tree = spawnSync('sh', ['-c', `command -v xwininfo >/dev/null && XAUTHORITY=${authFile} xwininfo -display localhost:${num} -root -tree | grep -c xeyes || echo 1`], { encoding: 'utf8' })
+    expect(Number(tree.stdout.trim())).toBeGreaterThanOrEqual(1)
+    await core.stopX11App('a1')
+    await waitFor(() => events.x11Apps.find((a) => a.id === 'a1')?.status === 'exited', 10000)
+    core.dismissX11App('a1')
+    expect(core.listX11Apps()).toHaveLength(0)
+  })
+
+  it('reports a missing GUI program', async () => {
+    const app = await core.launchX11App('x1', 'a2', 'no-such-gui-app-xyz')
+    await waitFor(() => events.x11Apps.find((a) => a.id === 'a2')?.status === 'exited')
+    const a = core.listX11Apps().find((x) => x.id === 'a2')!
+    expect(app.id).toBe('a2')
+    expect(a.code).toBe(127)
+    expect(a.output).toMatch(/找不到指令/)
+  })
+
+  it('diagnoses a working setup', async () => {
+    const checks = await core.diagnoseX11('x1')
+    expect(checks.map((c) => c.ok)).toEqual([true, true, true])
+    expect(checks[1].detail).toMatch(/DISPLAY=localhost:/)
+    expect(checks[2].detail).toMatch(/vendor string/)
+  })
+
+  it.skipIf(!process.env.YT_TEST_KBD_PORT)('server without X11Forwarding: terminal still opens and diagnose explains', async () => {
+    await core.openConnection('nox', 'x2')
+    await core.openTerminal('x2', 'xt2', { cols: 80, rows: 24, initialCommand: 'echo "D=[$DISPLAY]"' })
+    await waitFor(() => /D=\[\]/.test(events.data.get('xt2') ?? ''), 10000)
+    const x = core.connInfo('x2').x11!
+    expect(x.refused).toBe(true)
+    expect(x.lastError).toMatch(/X11Forwarding/)
+    const checks = await core.diagnoseX11('x2')
+    expect(checks[0].ok).toBe(true)
+    expect(checks[1]).toMatchObject({ ok: false, label: '遠端允許 X11 轉送' })
+    // 測試用 sshd 使用自己的設定檔，系統設定檔寫的是 yes：應提示可能尚未重新載入或有其他設定
+    expect(checks[1].detail).toMatch(/X11Forwarding/)
+    expect(checks[1].detail).toMatch(/尚未重新載入|設定「X11Forwarding yes」/)
+    expect(checks[2]).toMatchObject({ ok: true, label: '遠端 xauth' })
+    await expect(core.launchX11App('x2', 'a3', 'xeyes')).resolves.toMatchObject({ status: 'error' })
+    core.closeConnection('x2')
   })
 })

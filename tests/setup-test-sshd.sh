@@ -5,12 +5,16 @@
 #   - 假的 claude（~/.local/bin）與 codex（只在互動 shell 的 PATH 中），用來測試代理偵測
 #   - 加密私鑰 tests/.keys/id_ed25519（密碼片語 keypass）
 #   - 遠端 127.0.0.1:18080 的 HTTP 伺服器，用來測試連接埠轉送
+#   - X11：2222 允許 X11 轉送、2223 不允許；安裝 xauth 與 xeyes、xdpyinfo 等測試程式
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KEYDIR="$HERE/.keys"
 
 command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ] || { sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server tmux; }
 command -v tmux >/dev/null 2>&1 || sudo apt-get install -y -qq tmux
+if ! command -v xauth >/dev/null 2>&1 || ! command -v xeyes >/dev/null 2>&1 || ! command -v xdpyinfo >/dev/null 2>&1 || ! command -v Xvfb >/dev/null 2>&1; then
+  sudo apt-get install -y -qq xauth x11-apps x11-utils xvfb || { sudo apt-get update -qq && sudo apt-get install -y -qq xauth x11-apps x11-utils xvfb; }
+fi
 
 id ytuser >/dev/null 2>&1 || sudo useradd -m -s /bin/bash -G sudo ytuser
 echo 'ytuser:ytpass123' | sudo chpasswd
@@ -29,9 +33,12 @@ Subsystem sftp internal-sftp
 PidFile /run/sshd-yt.pid
 AllowTcpForwarding yes
 MaxSessions 20
+X11Forwarding yes
+X11UseLocalhost yes
 CFG
 sudo sed -e 's/^Port 2222/Port 2223/' -e 's/^PasswordAuthentication yes/PasswordAuthentication no/' \
   -e 's/^KbdInteractiveAuthentication no/KbdInteractiveAuthentication yes/' -e 's#/run/sshd-yt.pid#/run/sshd-yt2.pid#' \
+  -e 's/^X11Forwarding yes/X11Forwarding no/' \
   /etc/ssh/yt/sshd_config | sudo tee /etc/ssh/yt/sshd_kbd_config >/dev/null
 for cfg in sshd_config sshd_kbd_config; do
   pidf=$(grep PidFile /etc/ssh/yt/$cfg | awk '{print $2}')

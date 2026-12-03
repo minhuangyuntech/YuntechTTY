@@ -1,5 +1,10 @@
 import type { CmdLang } from './cmd'
 import type {
+  X11App,
+  X11Check,
+  X11Defaults,
+  X11Probe,
+  X11Settings,
   AiKeyProvider,
   AiModelInfo,
   AiProbeOverride,
@@ -129,6 +134,22 @@ export interface YtApi {
     help(connId: string, query: string, lang: CmdLang): Promise<CommandDoc>
     /** 遠端環境摘要（作業系統、Python、可用工具），供 AI 建議指令時參考 */
     context(connId: string): Promise<string>
+  }
+  x11: {
+    /** 本機預設值（作業系統、預設顯示、Xauthority 路徑、可自動啟動的 X 伺服器） */
+    defaults(): Promise<X11Defaults>
+    /** 測試本機 X 伺服器；可帶入尚未儲存的設定 */
+    probe(cfg?: Partial<X11Settings>): Promise<X11Probe>
+    /** 啟動本機 X 伺服器（VcXsrv／Xming／XQuartz） */
+    start(cfg?: Partial<X11Settings>): Promise<{ started: string | null; probe: X11Probe }>
+    apps(): Promise<X11App[]>
+    launch(connId: string, appId: string, command: string): Promise<X11App>
+    stop(appId: string): Promise<void>
+    dismiss(appId: string): Promise<void>
+    diagnose(connId: string): Promise<X11Check[]>
+    /** 目前連線之後開啟的終端機是否要求 X11 轉送 */
+    setEnabled(connId: string, on: boolean): Promise<void>
+    onApps(cb: (list: X11App[]) => void): Unsub
   }
   fwd: {
     list(): Promise<ActiveForward[]>

@@ -3,6 +3,7 @@ import { ExternalLink, Info, KeyRound, Play, Plus, Save, ShieldAlert, Square, Te
 import type { PortForwardSpec } from '@shared/types'
 import { api, dialogs, openRootShell, profileOf, refreshProfiles, toast, toastError, uid, useStore } from '../store'
 import { ConnPicker } from './ConnPicker'
+import { X11Section } from './X11Panel'
 
 export function ToolsPanel(): React.JSX.Element {
   const connId = useStore((s) => s.focusConnId)
@@ -86,7 +87,7 @@ export function ToolsPanel(): React.JSX.Element {
       </div>
       <ConnPicker />
       {!connected ? (
-        <div className="empty">連線後可使用 sudo 工具與連接埠轉送。</div>
+        <div className="empty">連線後可使用 sudo 工具、連接埠轉送與 X11 圖形程式。</div>
       ) : (
         <div className="panel-scroll">
           <div className="section">
@@ -173,6 +174,8 @@ export function ToolsPanel(): React.JSX.Element {
             </label>
             <div className="muted small tip">例：遠端開發伺服器在 3000 埠，填「3000 → 127.0.0.1 : 3000」後即可在本機瀏覽器開啟 http://localhost:3000。</div>
           </div>
+
+          {conn && <X11Section conn={conn} profile={profile} />}
 
           <div className="section">
             <button className="btn" onClick={() => void serverInfo()}>

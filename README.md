@@ -19,6 +19,7 @@
 | **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude、**OpenRouter**，或 OpenAI 相容的 OpenAI、Gemini、Ollama），可**測試連線**並從**下拉選單選擇模型**；也可改用遠端已登入的 `claude -p` |
 | **指令助手** | 左側新增「指令助手」面板（Ctrl+5），分 Linux／Python 兩種模式。**建議**：用中文描述需求，AI 依遠端環境（作業系統、Python 版本、可用工具）產生 1～3 個指令，附逐項說明與風險等級。**解釋**：說明指令或程式碼，或一鍵分析終端機最近的錯誤。**文件**：直接查詢遠端主機的 man、`--help`、pydoc，並可請 AI 整理成中文重點。**速查**：常用指令表，離線也能用。指令可「插入」終端機（不執行）或「執行」；危險指令會先跳出確認 |
 | **連接埠轉送** | 本機 → 遠端（`ssh -L`），可儲存到連線設定並自動啟動；用來在本機瀏覽器開啟遠端 dev server，或完成 Codex 的 1455 埠登入 |
+| **X11 轉送** | 遠端的圖形程式（gedit、MATLAB、RStudio、Spyder、xclock…）**直接顯示在本機桌面**，與 `ssh -X`、PuTTY 的 X11 forwarding 相同。可在連線設定開啟，讓終端機自動帶 `DISPLAY`；也能在「工具」面板直接啟動圖形程式並停止。Windows 可自動啟動 VcXsrv／Xming，macOS 可自動開啟 XQuartz。內建「診斷」逐項檢查本機 X 伺服器、遠端 sshd 與 xauth |
 
 <p>
 <img src="docs/screenshots/sudo-prompt.png" width="49%" alt="偵測到 sudo 密碼提示">
@@ -195,6 +196,29 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 
 ![工具面板](docs/screenshots/tools.png)
 
+### X11 轉送（在本機顯示遠端圖形程式）
+1. **準備本機 X 伺服器**
+   - **Windows**：安裝 VcXsrv（`winget install marha.VcXsrv`）。設定中的「需要時自動啟動本機 X 伺服器」預設開啟，遠端程式要顯示時會自動啟動 VcXsrv（找不到時改找 Xming）。也可以自己用 XLaunch 啟動，選「Multiple windows」。X410 等其他 X 伺服器也能用，只要監聽 `localhost:0.0`。
+   - **macOS**：安裝 XQuartz（`brew install --cask xquartz`），第一次安裝後要登出再登入。需要時會自動開啟。
+   - **Linux**：桌面本身就是 X 伺服器（Wayland 桌面透過 XWayland），不需另外安裝。
+2. 開啟「設定 → X11 轉送」，按 **「測試本機 X 伺服器」**，看到「已連線到 …」就可以了。「本機 X 顯示」留空會自動判斷（Windows 為 `localhost:0.0`，其他系統讀 `$DISPLAY`）。
+3. **在終端機使用**：在連線設定的「進階設定」勾選 **「X11 轉送」**（或在「工具 → X11 圖形程式」勾選），之後新開的終端機分頁會有 `DISPLAY`，直接輸入 `gedit`、`matlab &` 等指令即可。
+4. **不開終端機直接啟動**：在「工具 → X11 圖形程式」輸入指令按「啟動」，或按 `xeyes`／`xclock` 測試。清單會顯示程式的狀態與輸出，可隨時停止。這種方式不需要先在連線設定開啟 X11。
+5. 沒有出現視窗時，按 **「診斷」**，會依序檢查：
+   - 本機 X 伺服器是否在執行
+   - 遠端 sshd 是否允許 X11 轉送（`X11Forwarding yes`）
+   - 遠端是否安裝 `xauth`
+   - 遠端程式實際連到本機畫面的端對端測試
+   伺服器端的設定需要管理員權限，例如在 Ubuntu 上：`sudo apt install xauth`，並在 `/etc/ssh/sshd_config` 設定 `X11Forwarding yes`，再執行 `sudo systemctl reload ssh`。
+6. Windows 測試時若出現「Authorization required」，請在 XLaunch 勾選「Disable access control」，或在設定中指定 X 伺服器使用的 Xauthority 檔案。
+
+> 安全提醒：X11 轉送讓遠端程式可以操作你的本機畫面，包括讀取畫面內容與鍵盤輸入。只對信任的主機開啟。YuntechTTY 會像 OpenSSH 一樣，給遠端一組隨機的假 cookie，並拒絕 cookie 不符的連線；同一台主機上的其他使用者因此無法借用你的畫面。
+
+<p>
+<img src="docs/screenshots/x11-desktop.png" width="49%" alt="遠端的 xeyes 顯示在本機，工具面板的 X11 診斷全部通過">
+<img src="docs/screenshots/x11-settings.png" width="49%" alt="設定：測試本機 X 伺服器">
+</p>
+
 ## 安全性設計
 
 - 所有 SSH 連線都在 Electron **主程序**處理。介面程序開啟 `contextIsolation` 與 `sandbox`，只能透過 preload 暴露的有限 API 以 ID 操作連線，**拿不到任何密碼**。
@@ -202,6 +226,7 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 - 主機金鑰會強制驗證（SHA256 指紋），自己的已知主機清單存在 `known_hosts.json`，也會唯讀參考 OpenSSH 的 `~/.ssh/known_hosts`。
 - 執行 sudo 時使用 `sudo -S -p <自訂提示字串>`，**偵測到提示才送出密碼**，避免密碼被當成指令的輸入。
 - 所有放進遠端指令的路徑都經過單引號跳脫（`shq()`）。
+- X11 轉送給遠端的是每條連線隨機產生的假 cookie。遠端回連時先比對 cookie，不符就拒絕，相符才換成本機 X 伺服器真正的 cookie。本機的 Xauthority 金鑰不會送到遠端。
 - AI 的 API Key 另存在 `secrets.json`，以 `safeStorage` 加密。介面只看得到「已儲存／使用環境變數／未設定」等狀態；API 請求由主程序以 Electron `net.fetch` 發出，會套用系統 Proxy 設定。
 - 正式版的介面套用 CSP；外部連結一律用系統瀏覽器開啟。
 
@@ -212,7 +237,8 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 - OpenSSH 預設每條連線最多 10 個通道（`MaxSessions`），終端機分頁、SFTP、背景指令都會占用。分頁很多時，請用右鍵「另開一條新連線」。
 - root 瀏覽模式列目錄需要 GNU `find`（一般 Linux 都有；BusyBox 不支援）。
 - sudoers 設有 `requiretty` 的舊系統，「以 sudo 執行指令」無法使用，請改用 root shell。
-- 尚未支援：本機終端機、遠端轉送（-R）／SOCKS 代理、X11 轉送、分割窗格。
+- X11 轉送沒有 OpenSSH `-X` 的「不受信任」模式（X SECURITY 擴充），行為與 `ssh -Y`、PuTTY 相同。
+- 尚未支援：本機終端機、遠端轉送（-R）／SOCKS 代理、分割窗格。
 
 ## 開發
 
@@ -231,7 +257,7 @@ scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 46 項測試（含 AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 60 項測試（含 X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
 

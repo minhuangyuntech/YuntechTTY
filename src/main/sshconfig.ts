@@ -9,6 +9,7 @@ export interface SshConfigHost {
   port?: number
   identityFile?: string
   proxyJump?: string
+  forwardX11?: boolean
 }
 
 function expandHome(p: string): string {
@@ -44,6 +45,7 @@ export function parseSshConfig(content: string): SshConfigHost[] {
       else if (key === 'port') h.port = Number(value) || undefined
       else if (key === 'identityfile' && !h.identityFile) h.identityFile = expandHome(value)
       else if (key === 'proxyjump') h.proxyJump = value.split(',')[0].trim()
+      else if ((key === 'forwardx11' || key === 'forwardx11trusted') && h.forwardX11 === undefined) h.forwardX11 = /^yes$/i.test(value)
     }
   }
   return hosts

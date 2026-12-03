@@ -250,6 +250,56 @@ try {
     await shot('15-tools-forward')
   })
 
+  await step('X11：測試本機 X 伺服器、啟用轉送、DISPLAY、啟動 xeyes、診斷', async () => {
+    // 設定：測試本機 X 伺服器（E2E 在 Xvfb 中執行，YuntechTTY 與遠端程式共用同一個 X 伺服器）
+    await win.keyboard.press('Control+,')
+    const m = win.locator('.settings-modal')
+    await m.getByRole('button', { name: /測試本機 X 伺服器/ }).click()
+    const ok = m.locator('.probe-result.ok', { hasText: 'X.Org' })
+    await ok.waitFor({ timeout: 10000 })
+    await m.locator('h4', { hasText: '已知主機' }).scrollIntoViewIfNeeded()
+    await win.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }).catch(() => undefined)
+    await shot('17-x11-settings')
+    await win.getByRole('button', { name: '完成' }).click()
+
+    // 工具面板在上一步已開啟（Ctrl+4 是切換，再按會關閉）
+    if (!(await win.locator('.tools-panel').isVisible())) await win.keyboard.press('Control+4')
+    const sec = win.locator('.x11-section')
+    await sec.scrollIntoViewIfNeeded()
+    await sec.locator('input[type=checkbox]').check()
+    await win.locator('.toast', { hasText: '已啟用 X11 轉送' }).waitFor()
+    // 新開的終端機分頁有 DISPLAY
+    const tabsBefore = await win.locator('.tab').count()
+    await win.keyboard.press('Control+Shift+T')
+    await sleep(1500)
+    await win.locator('.term-view:visible .term-host').click()
+    await win.keyboard.type('echo "DISP=[$DISPLAY]"\n')
+    await waitTerm(/DISP=\[localhost:\d+\.0\]/)
+    // 不開終端機，直接從工具面板啟動圖形程式
+    await sec.getByRole('button', { name: 'xeyes', exact: true }).click()
+    await sec.locator('.x11-app .chip.ok', { hasText: '執行中' }).waitFor({ timeout: 15000 })
+    await win.locator('.sb-x11.on').waitFor({ timeout: 10000 })
+    await sec.getByRole('button', { name: /診斷/ }).click()
+    await sec.locator('.x11-checks li').nth(2).waitFor({ timeout: 30000 })
+    if (await sec.locator('.x11-checks svg.err').count()) throw new Error('x11 diagnose: ' + (await sec.locator('.x11-checks').innerText()))
+    await sec.locator('.x11-checks').scrollIntoViewIfNeeded()
+    await win.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 12000 }).catch(() => undefined)
+    await shot('17a-x11-tools')
+    // 擷取整個 X 畫面：遠端的 xeyes 視窗出現在本機桌面
+    try {
+      execFileSync('import', ['-display', process.env.DISPLAY, '-window', 'root', join(SHOTS, '17b-x11-desktop.png')])
+      log('shot', '17b-x11-desktop')
+    } catch (e) {
+      log('import failed', String(e).slice(0, 120))
+    }
+    await sec.locator('.x11-app button[title="停止程式"]').click()
+    await sec.locator('.x11-app .chip', { hasText: '已結束' }).waitFor({ timeout: 15000 })
+    // 關掉這一步開的終端機分頁，維持後續步驟的分頁數
+    await win.locator('.term-view:visible .term-host').click()
+    await win.keyboard.press('Control+Shift+W')
+    await win.waitForFunction((n) => document.querySelectorAll('.tab').length === n, tabsBefore)
+  })
+
   await step('斷線後重新連線並自動接回 tmux 中的代理', async () => {
     await win.keyboard.press('Control+1')
     await win.locator('.profile-row').first().click({ button: 'right' })

@@ -147,7 +147,8 @@ if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
         termPrompt: (id, kind) => send('term:prompt', id, kind),
         transfer: (t) => send('transfer', t),
         forwards: (list) => send('fwd:list', list),
-        sudoRun: (ev) => send('sudo:run', ev)
+        sudoRun: (ev) => send('sudo:run', ev),
+        x11Apps: (list) => send('x11:apps', list)
       },
       {
         ui: prompts,
@@ -158,7 +159,8 @@ if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
           touch: (id) => store.touch(id)
         },
         readOpenSshKnownHosts,
-        fallbackEncoding: () => store.settings.fallbackEncoding
+        fallbackEncoding: () => store.settings.fallbackEncoding,
+        x11Config: () => store.settings.x11
       }
     )
     registerIpc({ core, store, prompts, getWin, ai: new AiService(store, core, send) })

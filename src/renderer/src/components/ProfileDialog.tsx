@@ -157,7 +157,7 @@ export function ProfileDialog(): React.JSX.Element | null {
             ))}
           </div>
           <button className="link-btn" onClick={() => setAdvanced((v) => !v)}>
-            {advanced ? '▾ 隱藏進階設定' : '▸ 進階設定（sudo、跳板主機、啟動指令…）'}
+            {advanced ? '▾ 隱藏進階設定' : '▸ 進階設定（sudo、跳板主機、X11、啟動指令…）'}
           </button>
           {advanced && (
             <>
@@ -182,6 +182,15 @@ export function ProfileDialog(): React.JSX.Element | null {
                     ))}
                 </select>
               </label>
+              <label className="check">
+                <input type="checkbox" checked={!!f.x11} onChange={(e) => upd({ x11: e.target.checked || undefined })} />
+                X11 轉送：終端機中執行的圖形程式（gedit、MATLAB、RStudio…）顯示在本機
+              </label>
+              {f.x11 && (
+                <div className="muted small">
+                  需要本機 X 伺服器（Windows：VcXsrv、macOS：XQuartz），可在「設定 → X11 轉送」測試。只對信任的主機啟用：遠端程式可以讀取本機畫面與鍵盤輸入。
+                </div>
+              )}
               <label>
                 預設遠端目錄
                 <input value={f.remoteDir ?? ''} placeholder="（家目錄）" onChange={(e) => upd({ remoteDir: e.target.value || undefined })} spellCheck={false} />

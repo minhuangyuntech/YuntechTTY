@@ -17,7 +17,8 @@ import {
   SquareTerminal,
   TriangleAlert,
   Wrench,
-  X
+  X,
+  Monitor
 } from 'lucide-react'
 import {
   closeTab,
@@ -181,6 +182,14 @@ export function StatusBar(): React.JSX.Element {
           {focus.sudoCached && (
             <span className="sb-sudo" title="sudo 密碼已快取">
               <KeyRound size={11} /> sudo
+            </span>
+          )}
+          {focus.status === 'connected' && focus.x11 && (focus.x11.enabled || focus.x11.active > 0) && (
+            <span
+              className={`sb-x11 ${focus.x11.refused || focus.x11.lastError ? 'warn' : focus.x11.active ? 'on' : ''}`}
+              title={focus.x11.lastError ?? `X11 轉送到 ${focus.x11.display}，目前 ${focus.x11.active} 個視窗連線`}
+            >
+              <Monitor size={11} /> X11{focus.x11.active ? ` ${focus.x11.active}` : ''}
             </span>
           )}
         </span>

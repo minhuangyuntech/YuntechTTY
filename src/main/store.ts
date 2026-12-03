@@ -49,7 +49,12 @@ export class Store implements KnownHostsStore {
     fs.mkdirSync(dir, { recursive: true })
     this.profiles = readJson<ProfileRecord[]>(this.file('profiles.json'), [])
     const saved = readJson<Partial<Settings>>(this.file('settings.json'), {})
-    this.settings = { ...DEFAULT_SETTINGS, ...saved, ai: { ...DEFAULT_SETTINGS.ai, ...(saved.ai ?? {}) } }
+    this.settings = {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      ai: { ...DEFAULT_SETTINGS.ai, ...(saved.ai ?? {}) },
+      x11: { ...DEFAULT_SETTINGS.x11, ...(saved.x11 ?? {}) }
+    }
     this.aiKeys = readJson<Record<string, string>>(this.file('secrets.json'), {})
     this.migrateOpenRouter()
     this.known = readJson<Record<string, KnownHostEntry>>(this.file('known_hosts.json'), {})
@@ -121,7 +126,12 @@ export class Store implements KnownHostsStore {
 
   // ---------- settings ----------
   setSettings(partial: Partial<Settings>): Settings {
-    this.settings = { ...this.settings, ...partial, ai: { ...this.settings.ai, ...(partial.ai ?? {}) } }
+    this.settings = {
+      ...this.settings,
+      ...partial,
+      ai: { ...this.settings.ai, ...(partial.ai ?? {}) },
+      x11: { ...this.settings.x11, ...(partial.x11 ?? {}) }
+    }
     writeJson(this.file('settings.json'), this.settings)
     return this.settings
   }
@@ -233,6 +243,7 @@ export class Store implements KnownHostsStore {
       sudoPassword: this.dec(r.sudoPasswordEnc) ?? mem.sudo,
       sudoUseLoginPassword: r.sudoUseLoginPassword ?? true,
       keepaliveSec: r.keepaliveSec,
+      x11: !!r.x11,
       jump: jump ?? undefined,
       color: r.color,
       forwards: r.forwards
