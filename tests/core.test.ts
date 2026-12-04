@@ -374,6 +374,10 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
     expect(p).toMatch(/^\/home\/ytuser\/\.cache\/yuntechtty\/paste\/paste-.*\.png$/)
     const st = await core.stat('c1', p)
     expect(st.size).toBe(4)
+    // 截圖只有自己能讀：檔案 600、資料夾 700
+    expect(st.mode & 0o777).toBe(0o600)
+    expect((await core.stat('c1', '/home/ytuser/.cache/yuntechtty/paste')).mode & 0o777).toBe(0o700)
+    expect((await core.stat('c1', '/home/ytuser/.cache/yuntechtty')).mode & 0o777).toBe(0o700)
   })
 
   it('reads Claude Code / Codex transcripts incrementally', async () => {

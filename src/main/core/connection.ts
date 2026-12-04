@@ -596,6 +596,13 @@ export class SshConnection extends EventEmitter {
     }
   }
 
+  /** 已知的機密（登入密碼、sudo 密碼、金鑰密碼片語），送給 AI 前用來遮蔽 */
+  knownSecrets(): string[] {
+    return [this.loginPassword, this.params.password, this.sudoPassword, this.params.sudoPassword, this.params.passphrase].filter(
+      (x): x is string => !!x
+    )
+  }
+
   private markX11Refused(): void {
     this.x11Refused = true
     this.x11.setError(X11_REFUSED_MSG)

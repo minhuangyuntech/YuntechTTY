@@ -224,13 +224,19 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 ## 安全性設計
 
 - 所有 SSH 連線都在 Electron **主程序**處理。介面程序開啟 `contextIsolation` 與 `sandbox`，只能透過 preload 暴露的有限 API 以 ID 操作連線，**拿不到任何密碼**。
-- 密碼、私鑰密碼片語、sudo 密碼只在勾選「記住」時，以 Electron `safeStorage`（作業系統金鑰）加密寫入；無法加密的系統只會保留在記憶體中。
+- 密碼、私鑰密碼片語、sudo 密碼只在勾選「記住」時，以 Electron `safeStorage`（作業系統金鑰）加密寫入；無法加密的系統只會保留在記憶體中。Linux 沒有 GNOME Keyring／KWallet 時，safeStorage 會改用寫死的金鑰（`basic_text`，等同明文），這種情況也視為無法加密。
 - 主機金鑰會強制驗證（SHA256 指紋），自己的已知主機清單存在 `known_hosts.json`，也會唯讀參考 OpenSSH 的 `~/.ssh/known_hosts`。
 - 執行 sudo 時使用 `sudo -S -p <自訂提示字串>`，**偵測到提示才送出密碼**，避免密碼被當成指令的輸入。
 - 所有放進遠端指令的路徑都經過單引號跳脫（`shq()`）。
 - X11 轉送給遠端的是每條連線隨機產生的假 cookie。遠端回連時先比對 cookie，不符就拒絕，相符才換成本機 X 伺服器真正的 cookie。本機的 Xauthority 金鑰不會送到遠端。
 - AI 的 API Key 另存在 `secrets.json`，以 `safeStorage` 加密。介面只看得到「已儲存／使用環境變數／未設定」等狀態；API 請求由主程序以 Electron `net.fetch` 發出，會套用系統 Proxy 設定。
 - 正式版的介面套用 CSP；外部連結一律用系統瀏覽器開啟。
+- **縱深防禦**：主程序只接受主視窗內建頁面送來的 IPC。本機檔案只能讀寫使用者從對話框選過的路徑，上傳只接受拖放的檔案。網頁權限（相機、麥克風、定位等）一律拒絕。打包版以 Electron Fuses 關閉 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS` 與 `--inspect`。
+- **下載**：遠端回傳的檔名會先清理（`/`、`\`、`..`、控制字元、Windows 保留字），並確認目的地在下載資料夾內，防止路徑穿越。
+- **貼上**：送進終端機前移除控制字元與 Unicode 雙向控制字元，避免 `ESC[201~` 提前結束 bracketed paste 而直接執行（pastejacking）。
+- **AI 隱私**：送出前遮蔽這條連線的登入與 sudo 密碼、常見 API Key／Token、私鑰與 `password=…` 的值（可在設定關閉）；API Key 不會以 http 明文送到其他電腦。
+- **遠端暫存**：貼上的截圖存放在 `~/.cache/yuntechtty/paste/`，資料夾 700、檔案 600，7 天後自動刪除；sudo 寫檔的暫存檔以獨占方式建立。
+- 完整的檢視結果請見《YuntechTTY 隱私與資安檢視報告》（2026-12-04）。
 
 設定檔位置：Windows `%APPDATA%\YuntechTTY`、macOS `~/Library/Application Support/YuntechTTY`、Linux `~/.config/YuntechTTY`。
 
@@ -259,7 +265,7 @@ scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 62 項測試（含 X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 72 項測試（含資安測試、X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
 

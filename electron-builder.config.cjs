@@ -32,6 +32,20 @@ module.exports = {
   files: ['out/**', 'resources/**', 'package.json', '!**/*.map'],
   // ssh2 的原生加速模組是選用的，未編譯時會自動改用純 JavaScript，因此不需要針對 Electron 重新編譯
   npmRebuild: false,
+  // Electron Fuses：關閉打包後用不到、卻可能被濫用的能力
+  // - runAsNode／NODE_OPTIONS／--inspect：避免他人把 YuntechTTY 當成 Node 直譯器或附加除錯器，讀取記憶體中的密碼
+  // - 只從 app.asar 載入並驗證完整性（Windows、macOS）：避免程式碼被替換
+  // 以 Playwright 測試打包版時需要 --inspect，可設 YT_NO_FUSES=1 暫時關閉
+  electronFuses: process.env.YT_NO_FUSES
+    ? null
+    : {
+        runAsNode: false,
+        enableCookieEncryption: true,
+        enableNodeOptionsEnvironmentVariable: false,
+        enableNodeCliInspectArguments: false,
+        enableEmbeddedAsarIntegrityValidation: true,
+        onlyLoadAppFromAsar: true
+      },
   electronDist: localElectronDist,
   // 使用本機 Electron 時會連同 default_app.asar 一起複製，打包後移除
   afterPack: async (ctx) => {

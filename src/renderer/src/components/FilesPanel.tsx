@@ -198,10 +198,11 @@ export function FilesPanel(): React.JSX.Element {
     }
   }
 
-  const uploadPaths = async (paths: string[], dir: string): Promise<void> => {
-    if (!connId || !paths.length) return
+  const uploadDropped = async (files: File[], dir: string): Promise<void> => {
+    if (!connId || !files.length) return
     try {
-      const r = await api.transfer.upload(connId, paths, dir, sudo)
+      const r = await api.transfer.uploadFiles(connId, files, dir, sudo)
+      if (!r) return
       if (r.status === 'done') toast(`上傳完成：${r.label}`, 'success')
       else if (r.status === 'error') toast(`上傳失敗：${r.error}`, 'error')
       refresh()
@@ -314,10 +315,7 @@ export function FilesPanel(): React.JSX.Element {
     e.preventDefault()
     e.stopPropagation()
     setDragOver(null)
-    const paths = Array.from(e.dataTransfer.files)
-      .map((f) => api.transfer.getPathForFile(f))
-      .filter(Boolean)
-    void uploadPaths(paths, dir)
+    void uploadDropped(Array.from(e.dataTransfer.files), dir)
   }
 
   const crumbs = useMemo(() => {

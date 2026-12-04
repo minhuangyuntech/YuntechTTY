@@ -12,7 +12,10 @@ function cspPlugin(): Plugin {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     "worker-src 'self' blob:",
-    "connect-src 'self'"
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'"
   ].join('; ')
   return {
     name: 'yt-csp',

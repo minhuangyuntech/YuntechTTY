@@ -1,3 +1,4 @@
+import { sanitizePaste } from './text'
 // 指令助手共用邏輯：AI 建議結果解析、指令風險判斷
 
 export type CmdLang = 'linux' | 'python'
@@ -92,7 +93,8 @@ export function parseSuggestions(text: string): CmdSuggestResult | null {
   const commands: CmdSuggestion[] = []
   for (const raw of o.commands) {
     const c = raw as Record<string, unknown>
-    const command = typeof c.command === 'string' ? c.command.trim() : ''
+    // AI 輸出可能被遠端內容誘導：移除控制字元與雙向控制字元，畫面顯示的就是實際會送出的
+    const command = typeof c.command === 'string' ? sanitizePaste(c.command).trim() : ''
     if (!command) continue
     const kind = c.kind === 'python' ? 'python' : 'shell'
     const rule = kind === 'shell' ? assessRisk(command).risk : 'safe'

@@ -14,10 +14,35 @@ interface PlanFile {
   size: number
 }
 
-interface Plan {
+export interface Plan {
   dirs: string[]
   files: PlanFile[]
   total: number
+}
+
+const WIN_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
+
+/**
+ * 把遠端檔名轉成安全的本機檔名。檔名由伺服器提供，可能含有 `/`、`..`，
+ * 或在 Windows 上被當成路徑分隔的 `\`（Linux 允許檔名中有反斜線），直接 join 會寫到下載資料夾以外。
+ */
+export function safeLocalName(name: string, platform: NodeJS.Platform = process.platform): string {
+  let n = name.replace(/[\x00-\x1f\x7f]/g, '_').replace(/\//g, '_')
+  if (platform === 'win32') {
+    n = n.replace(/[\\<>:"|?*]/g, '_').replace(/[. ]+$/, '')
+    if (WIN_RESERVED.test(n)) n = '_' + n
+  }
+  if (n === '' || n === '.' || n === '..') n = '_' + n
+  return n
+}
+
+/** 確認 target 在 base 之內（防止路徑穿越），回傳 target */
+export function insideDir(base: string, target: string, p: typeof path = path): string {
+  const b = p.resolve(base)
+  const t = p.resolve(target)
+  if (t !== b && !t.startsWith(b.endsWith(p.sep) ? b : b + p.sep))
+    throw new YtError('UNSAFE_PATH', `拒絕寫入下載資料夾以外的位置：${target}`)
+  return t
 }
 
 function sftpCall<T>(fn: (cb: (err: Error | null | undefined, r?: T) => void) => void): Promise<T> {
@@ -39,8 +64,8 @@ async function walkLocal(local: string, remoteBase: string, plan: Plan): Promise
   }
 }
 
-async function walkRemote(s: SFTPWrapper, remote: string, localBase: string, plan: Plan, isDir?: boolean): Promise<void> {
-  const local = path.join(localBase, posix.basename(remote))
+export async function walkRemote(s: SFTPWrapper, remote: string, localBase: string, plan: Plan, isDir?: boolean): Promise<void> {
+  const local = insideDir(localBase, path.join(localBase, safeLocalName(posix.basename(remote))))
   let dir = isDir
   let size = 0
   if (dir === undefined) {
@@ -58,7 +83,7 @@ async function walkRemote(s: SFTPWrapper, remote: string, localBase: string, pla
       const child = posix.join(remote, it.filename)
       if (mode === 0o040000) await walkRemote(s, child, local, plan, true)
       else {
-        plan.files.push({ remote: child, local: path.join(local, it.filename), size: Number(it.attrs.size) || 0 })
+        plan.files.push({ remote: child, local: insideDir(local, path.join(local, safeLocalName(it.filename))), size: Number(it.attrs.size) || 0 })
         plan.total += Number(it.attrs.size) || 0
       }
     }
@@ -188,11 +213,12 @@ export class Transfers {
     const s = await conn.sftp()
     const plan: Plan = { dirs: [], files: [], total: 0 }
     if (opts.sudo) {
-      for (const rp of remotePaths) plan.files.push({ remote: rp, local: path.join(localDir, posix.basename(rp)), size: 0 })
+      for (const rp of remotePaths)
+        plan.files.push({ remote: rp, local: insideDir(localDir, path.join(localDir, safeLocalName(posix.basename(rp)))), size: 0 })
     } else {
       for (const rp of remotePaths) await walkRemote(s, rp, localDir, plan)
     }
-    const conflicts = remotePaths.map((rp) => posix.basename(rp)).filter((n) => fs.existsSync(path.join(localDir, n)))
+    const conflicts = remotePaths.map((rp) => safeLocalName(posix.basename(rp))).filter((n) => fs.existsSync(path.join(localDir, n)))
     if (conflicts.length) {
       const ok = await ui.confirm({
         title: '覆寫確認',

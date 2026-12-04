@@ -394,6 +394,11 @@ export class Core {
   /** 在遠端以使用者的互動式 PATH 執行 AI CLI（例如 claude -p），內容由 stdin 提供 */
   // ---------- X11 圖形程式 ----------
 
+  /** 此連線已知的密碼（送給 AI 前遮蔽用）；連線不存在時回傳空陣列 */
+  knownSecrets(connId: string): string[] {
+    return this.conns.get(connId)?.conn.knownSecrets() ?? []
+  }
+
   /** 切換此連線之後開啟的終端機是否要求 X11（同時清除先前「伺服器拒絕」的狀態，讓使用者修好設定後可重試） */
   setX11Enabled(connId: string, on: boolean): void {
     const c = this.conn(connId)

@@ -6,6 +6,7 @@ import {
   DEFAULT_OPENAI_BASE,
   DEFAULT_OPENROUTER_BASE,
   listModels,
+  redactSecrets,
   runAiTask,
   testConnection,
   type AiCallConfig,
@@ -81,7 +82,12 @@ export class AiService {
     const cfg = this.config()
     try {
       if (!req.text.trim()) throw new YtError('AI_EMPTY', '沒有可處理的內容')
-      return await runAiTask(cfg, req.task, req.text, {
+      // 隱私：送出前遮蔽已知密碼與常見金鑰格式（設定可關閉）
+      const text =
+        this.store.settings.ai.redactSecrets === false
+          ? req.text
+          : redactSecrets(req.text, req.connId ? this.core.knownSecrets(req.connId) : []).text
+      return await runAiTask(cfg, req.task, text, {
         fetch: fetchImpl,
         signal: ctrl.signal,
         onDelta: (t) => this.send('ai:delta', reqId, t),

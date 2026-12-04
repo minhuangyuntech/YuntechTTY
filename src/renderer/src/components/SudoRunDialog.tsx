@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Play, ShieldAlert, Square, X } from 'lucide-react'
+import { looksSensitive } from '@shared/text'
 import { api, connLabel, toastError, uid, useStore } from '../store'
 
 const PRESETS = [
@@ -63,12 +64,15 @@ export function SudoRunDialog(): React.JSX.Element | null {
     setRunId(id)
     runIdRef.current = id
     setOut((o) => [...o, { t: 'i', s: `${o.length ? '\n' : ''}# ${c}\n` }])
-    const h = [c, ...history.filter((x) => x !== c)].slice(0, 30)
-    setHistory(h)
-    try {
-      localStorage.setItem('yt.sudoHistory', JSON.stringify(h))
-    } catch {
-      /* ignore */
+    // 隱私：含密碼或金鑰的指令不寫入歷史紀錄（歷史存在本機、未加密）
+    if (!looksSensitive(c)) {
+      const h = [c, ...history.filter((x) => x !== c)].slice(0, 30)
+      setHistory(h)
+      try {
+        localStorage.setItem('yt.sudoHistory', JSON.stringify(h))
+      } catch {
+        /* ignore */
+      }
     }
     api.sudo.run(connId, id, c).catch((e) => {
       if (!String(e).includes('CANCELED')) toastError(e, 'sudo 執行失敗')

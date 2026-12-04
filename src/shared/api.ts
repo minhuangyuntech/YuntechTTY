@@ -91,12 +91,12 @@ export interface YtApi {
     chown(connId: string, p: string, owner: string, recursive?: boolean): Promise<void>
   }
   transfer: {
-    upload(connId: string, localPaths: string[], remoteDir: string, sudo?: boolean): Promise<TransferInfo>
+    /** 上傳拖放進來的檔案；只接受 File 物件，介面無法任意指定本機路徑 */
+    uploadFiles(connId: string, files: File[], remoteDir: string, sudo?: boolean): Promise<TransferInfo | null>
     pickAndUpload(connId: string, remoteDir: string, kind: 'files' | 'folder', sudo?: boolean): Promise<TransferInfo | null>
     download(connId: string, remotePaths: string[], sudo?: boolean): Promise<TransferInfo | null>
     cancel(id: string): Promise<void>
     onProgress(cb: (t: TransferInfo) => void): Unsub
-    getPathForFile(file: File): string
   }
   sudo: {
     status(connId: string): Promise<{ available: boolean; passwordless: boolean }>

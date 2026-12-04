@@ -1,5 +1,6 @@
 import type { Terminal } from '@xterm/xterm'
 import type { TermExitInfo } from '@shared/types'
+import { sanitizePaste } from '@shared/text'
 import { api } from './store'
 
 /** 把主程序送來的終端機資料分派給對應的 xterm 實例；尚未註冊者先暫存 */
@@ -49,11 +50,17 @@ export function getXterm(id: string): Terminal | undefined {
   return xterms.get(id)
 }
 
+/** 清理後再貼上（移除 ESC 等控制字元與雙向控制字元，避免提前結束 bracketed paste 而被直接執行） */
+export function safePaste(t: Terminal, text: string): void {
+  const clean = sanitizePaste(text)
+  if (clean) t.paste(clean)
+}
+
 /** 把文字貼進終端機（多行時使用 bracketed paste，不會逐行執行）；run=true 時再送出 Enter */
 export function pasteToTerminal(id: string, text: string, run: boolean): boolean {
   const t = xterms.get(id)
   if (!t) return false
-  t.paste(text)
+  safePaste(t, text)
   if (run) setTimeout(() => api.term.write(id, '\r'), 80)
   t.focus()
   return true

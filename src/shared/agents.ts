@@ -111,7 +111,8 @@ export const DEFAULT_SETTINGS: Settings = {
     openaiModel: '',
     openaiBaseUrl: 'https://api.openai.com/v1',
     remoteCommand: 'claude -p',
-    autoTranslateDefault: false
+    autoTranslateDefault: false,
+    redactSecrets: true
   },
   x11: { display: '', xauthority: '', autoStart: true }
 }

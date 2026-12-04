@@ -64,12 +64,23 @@ const api: YtApi = {
     chown: (c, p, o, r) => inv('fs:chown', c, p, o, r)
   },
   transfer: {
-    upload: (c, l, d, s) => inv('transfer:upload', c, l, d, s),
+    // 只接受使用者拖放的檔案（File 物件），介面無法任意指定本機路徑
+    uploadFiles: (c, files, d, s) => {
+      const paths = files
+        .map((f) => {
+          try {
+            return webUtils.getPathForFile(f)
+          } catch {
+            return ''
+          }
+        })
+        .filter(Boolean)
+      return paths.length ? inv('transfer:upload', c, paths, d, s) : Promise.resolve(null)
+    },
     pickAndUpload: (c, d, k, s) => inv('transfer:pickAndUpload', c, d, k, s),
     download: (c, ps, s) => inv('transfer:download', c, ps, s),
     cancel: (id) => inv('transfer:cancel', id),
     onProgress: (cb) => on('transfer', cb),
-    getPathForFile: (f) => webUtils.getPathForFile(f)
   },
   sudo: {
     status: (c) => inv('sudo:status', c),

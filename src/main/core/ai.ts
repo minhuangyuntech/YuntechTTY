@@ -238,9 +238,16 @@ function openAiHeaders(cfg: AiCallConfig): Record<string, string> {
 }
 
 function baseOf(cfg: AiCallConfig): string {
-  if (cfg.provider === 'anthropic') return cfg.baseUrl || DEFAULT_ANTHROPIC_BASE
-  if (cfg.provider === 'openrouter') return cfg.baseUrl || DEFAULT_OPENROUTER_BASE
-  return cfg.baseUrl || DEFAULT_OPENAI_BASE
+  const base =
+    cfg.provider === 'anthropic'
+      ? cfg.baseUrl || DEFAULT_ANTHROPIC_BASE
+      : cfg.provider === 'openrouter'
+        ? cfg.baseUrl || DEFAULT_OPENROUTER_BASE
+        : cfg.baseUrl || DEFAULT_OPENAI_BASE
+  // API Key 不能以明文 http 送到其他電腦（本機的 Ollama／LM Studio 除外）
+  if (cfg.apiKey && /^http:\/\//i.test(base.trim()) && !isLocal(base))
+    throw new YtError('AI_INSECURE', 'Base URL 使用未加密的 http://，API Key 會以明文傳送；請改用 https://（本機服務除外）')
+  return base
 }
 
 function requireKey(cfg: AiCallConfig): void {
@@ -426,4 +433,66 @@ export async function testConnection(cfg: AiCallConfig, o: { fetch: FetchLike; s
     warning = `目前設定的模型「${cfg.model}」不在清單中，請從下拉選單重新選擇。`
   else if (!cfg.model) warning = '尚未選擇模型，請從下拉選單選擇。'
   return { message: parts.join('・'), models, warning }
+}
+
+// ---------------------------------------------------------------------------
+// 送出前遮蔽敏感資訊
+// ---------------------------------------------------------------------------
+
+const MASK = '[已遮蔽]'
+
+/** 常見的金鑰與憑證格式（遮蔽整段） */
+const SECRET_PATTERNS: RegExp[] = [
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+  /\bsk-ant-[A-Za-z0-9_-]{16,}/g,
+  /\bsk-or-v1-[A-Za-z0-9]{16,}/g,
+  /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  /\bgh[pousr]_[A-Za-z0-9]{30,}\b/g,
+  /\bgithub_pat_[A-Za-z0-9_]{30,}\b/g,
+  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
+  /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
+  /\bAIza[0-9A-Za-z_-]{35}\b/g,
+  /\bhf_[A-Za-z0-9]{30,}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g
+]
+
+/** password=…、TOKEN: … 這類「名稱＋值」只遮蔽值 */
+const KEY_VALUE =
+  /\b([A-Za-z0-9_.-]*(?:passw(?:or)?d|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)(["']?)([^\s"'`,;]{4,})/gi
+
+/** 網址中的帳號密碼：scheme://user:pass@host */
+const URL_CRED = /\b([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)([^\s/@]+)(@)/gi
+
+/**
+ * 遮蔽要送給 AI 服務的文字中可能的機密：已知的密碼（登入、sudo）、常見 API Key／Token 格式、
+ * 私鑰區塊、password=… 的值與網址中的密碼。回傳遮蔽後的文字與遮蔽次數。
+ */
+export function redactSecrets(text: string, known: (string | undefined)[] = []): { text: string; count: number } {
+  let count = 0
+  let out = text
+  for (const k of new Set(known.filter((x): x is string => !!x && x.length >= 4))) {
+    const parts = out.split(k)
+    if (parts.length > 1) {
+      count += parts.length - 1
+      out = parts.join(MASK)
+    }
+  }
+  for (const re of SECRET_PATTERNS)
+    out = out.replace(re, () => {
+      count++
+      return MASK
+    })
+  out = out.replace(URL_CRED, (_m, a: string, _p: string, c: string) => {
+    count++
+    return `${a}${MASK}${c}`
+  })
+  out = out.replace(KEY_VALUE, (m, name: string, sep: string, q: string, v: string) => {
+    if (v === MASK || v.startsWith('[已遮蔽')) return m
+    // 程式碼中的變數參照（password = getPassword()、token: string）不是機密值
+    if (/^[A-Za-z_$][\w$.]*\(?\)?$/.test(v) && /[a-z]/.test(v) && !/\d/.test(v) && v.length < 24) return m
+    count++
+    return `${name}${sep}${q}${MASK}`
+  })
+  return { text: out, count }
 }

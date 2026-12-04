@@ -57,6 +57,7 @@ export class Store implements KnownHostsStore {
     }
     this.aiKeys = readJson<Record<string, string>>(this.file('secrets.json'), {})
     this.migrateOpenRouter()
+    this.purgeWeaklyEncrypted()
     this.known = readJson<Record<string, KnownHostEntry>>(this.file('known_hosts.json'), {})
   }
 
@@ -86,12 +87,51 @@ export class Store implements KnownHostsStore {
     return path.join(this.dir, name)
   }
 
-  get encryptionAvailable(): boolean {
+  /**
+   * Linux 沒有 GNOME Keyring／KWallet 時，safeStorage 會改用寫死在程式裡的金鑰（basic_text），
+   * 等同明文。這種情況視為「無法加密」：密碼只放記憶體，不寫入磁碟。
+   */
+  get weakBackend(): boolean {
     try {
-      return safeStorage.isEncryptionAvailable()
+      return process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text'
     } catch {
       return false
     }
+  }
+
+  get encryptionAvailable(): boolean {
+    try {
+      return safeStorage.isEncryptionAvailable() && !this.weakBackend
+    } catch {
+      return false
+    }
+  }
+
+  /** 舊版在 basic_text 下存過的密碼：解開後只留在本次執行的記憶體，並從磁碟移除 */
+  private purgeWeaklyEncrypted(): void {
+    if (!this.weakBackend) return
+    let changed = false
+    for (const r of this.profiles) {
+      const mem = this.sessionSecrets.get(r.id) ?? {}
+      const take = (k: 'passwordEnc' | 'passphraseEnc' | 'sudoPasswordEnc', m: 'password' | 'passphrase' | 'sudo'): void => {
+        if (!r[k]) return
+        mem[m] = this.dec(r[k])
+        delete r[k]
+        changed = true
+      }
+      take('passwordEnc', 'password')
+      take('passphraseEnc', 'passphrase')
+      take('sudoPasswordEnc', 'sudo')
+      this.sessionSecrets.set(r.id, mem)
+    }
+    if (changed) this.saveProfiles()
+    const keys = Object.keys(this.aiKeys)
+    for (const k of keys) {
+      const v = this.dec(this.aiKeys[k])
+      if (v) this.aiKeysMem[k] = v
+      delete this.aiKeys[k]
+    }
+    if (keys.length) writeJson(this.file('secrets.json'), this.aiKeys)
   }
 
   private enc(v: string): string | undefined {

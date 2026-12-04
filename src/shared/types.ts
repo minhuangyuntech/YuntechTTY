@@ -324,6 +324,8 @@ export interface AiSettings {
   remoteCommand: string
   /** 新開的 AI 代理分頁預設開啟自動翻譯 */
   autoTranslateDefault: boolean
+  /** 送出前遮蔽密碼、API Key、私鑰等敏感資訊 */
+  redactSecrets: boolean
 }
 
 export interface AiKeyStatus {

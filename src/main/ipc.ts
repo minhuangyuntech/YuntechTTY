@@ -1,6 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import type { AiKeyProvider, AiProbeOverride, AiRunRequest, PortForwardSpec, X11Defaults, X11Settings, ProfileInput, PromptKind, Settings, TermOpenOptions, TranscriptCursor } from '@shared/types'
 import type { AiService } from './ai-service'
 import { decodeText, encodeText } from './core/encoding'
@@ -9,6 +9,7 @@ import type { Core } from './core/manager'
 import type { PromptBroker } from './prompts'
 import { readUserSshConfig } from './sshconfig'
 import type { Store } from './store'
+import { safeLocalName } from './core/transfer'
 import { defaultDisplay, findLocalXServer, probeXServer, startLocalXServer, xauthorityPath } from './core/x11'
 
 type Fn = (...args: never[]) => unknown
@@ -25,8 +26,26 @@ async function readClipboardImage(): Promise<{ buf: Buffer; ext: string } | null
   return null
 }
 
+/**
+ * 只接受主視窗本身（主框架、我們自己的頁面）送來的 IPC。
+ * 縱深防禦：即使日後出現可被導向或嵌入的頁面，也無法呼叫主程序的功能。
+ */
+let trusted: (e: IpcMainEvent | IpcMainInvokeEvent) => boolean = () => false
+
+export function isAppUrl(url: string, devUrl = process.env.ELECTRON_RENDERER_URL): boolean {
+  if (devUrl) return url.startsWith(devUrl)
+  return /^file:\/\/.+\/renderer\/index\.html(?:[?#].*)?$/.test(url)
+}
+
+function onMsg(channel: string, fn: (...args: never[]) => unknown): void {
+  ipcMain.on(channel, (e, ...args) => {
+    if (trusted(e)) (fn as (...a: unknown[]) => unknown)(...args)
+  })
+}
+
 function handle(channel: string, fn: Fn): void {
-  ipcMain.handle(channel, async (_e, ...args) => {
+  ipcMain.handle(channel, async (e, ...args) => {
+    if (!trusted(e)) throw new Error('[FORBIDDEN] 拒絕來自不受信任頁面的要求')
     try {
       return await (fn as (...a: unknown[]) => unknown)(...args)
     } catch (e) {
@@ -45,6 +64,23 @@ export function registerIpc(deps: {
 }): void {
   const { core, store, prompts, getWin, ai } = deps
   const parent = (): BrowserWindow | undefined => getWin() ?? undefined
+  trusted = (e) => {
+    const w = getWin()
+    if (!w || e.sender !== w.webContents) return false
+    const f = e.senderFrame
+    return !!f && f === w.webContents.mainFrame && isAppUrl(f.url)
+  }
+  /** 本機檔案只允許讀寫使用者從對話框選過的路徑（介面無法任意指定本機路徑） */
+  const grantedLocal = new Set<string>()
+  const grant = (p: string): string => {
+    grantedLocal.add(path.resolve(p))
+    return p
+  }
+  const granted = (p: string): string => {
+    if (typeof p !== 'string' || !grantedLocal.has(path.resolve(p)))
+      throw new YtError('FORBIDDEN', '只能讀寫從「開啟／另存新檔」選擇的本機檔案')
+    return p
+  }
 
   // ---------- app ----------
   handle('app:info', () => ({
@@ -134,9 +170,9 @@ export function registerIpc(deps: {
   handle('term:open', (connId: string, termId: string, opts: TermOpenOptions) => core.openTerminal(connId, termId, opts))
   handle('term:close', (termId: string) => core.termClose(termId))
   handle('term:fill', (termId: string, kind: PromptKind) => core.termFill(termId, kind))
-  ipcMain.on('term:write', (_e, termId: string, data: string) => core.termWrite(termId, data))
-  ipcMain.on('term:resize', (_e, termId: string, cols: number, rows: number) => core.termResize(termId, cols, rows))
-  ipcMain.on('term:ack', (_e, termId: string, bytes: number) => core.termAck(termId, bytes))
+  onMsg('term:write', (termId: string, data: string) => core.termWrite(termId, data))
+  onMsg('term:resize', (termId: string, cols: number, rows: number) => core.termResize(termId, cols, rows))
+  onMsg('term:ack', (termId: string, bytes: number) => core.termAck(termId, bytes))
 
   // ---------- files ----------
   handle('fs:list', (c: string, d: string, sudo?: boolean) => core.listDir(c, d, sudo))
@@ -174,7 +210,7 @@ export function registerIpc(deps: {
     if (r.canceled || !r.filePaths.length) return null
     const info = await core.download(c, remotePaths, r.filePaths[0], sudo)
     if (info.status === 'done' && remotePaths.length === 1)
-      shell.showItemInFolder(path.join(r.filePaths[0], path.posix.basename(remotePaths[0])))
+      shell.showItemInFolder(path.join(r.filePaths[0], safeLocalName(path.posix.basename(remotePaths[0]))))
     return info
   })
   handle('transfer:cancel', (id: string) => core.transfers.cancel(id))
@@ -258,15 +294,15 @@ export function registerIpc(deps: {
   handle('local:open', async () => {
     const r = await dialog.showOpenDialog(parent()!, { title: '開啟本機檔案', properties: ['openFile'] })
     if (r.canceled || !r.filePaths.length) return null
-    return { path: r.filePaths[0], result: await readLocal(r.filePaths[0]) }
+    return { path: grant(r.filePaths[0]), result: await readLocal(r.filePaths[0]) }
   })
-  handle('local:read', (p: string) => readLocal(p))
-  handle('local:write', (p: string, content: string, enc: string) => fs.promises.writeFile(p, encodeText(content, enc)))
+  handle('local:read', (p: string) => readLocal(granted(p)))
+  handle('local:write', (p: string, content: string, enc: string) => fs.promises.writeFile(granted(p), encodeText(content, enc)))
   handle('local:saveAs', async (name: string, content: string, enc: string) => {
     const r = await dialog.showSaveDialog(parent()!, { title: '另存新檔', defaultPath: path.join(app.getPath('documents'), name) })
     if (r.canceled || !r.filePath) return null
     await fs.promises.writeFile(r.filePath, encodeText(content, enc))
-    return r.filePath
+    return grant(r.filePath)
   })
 
   // ---------- clipboard ----------
@@ -275,5 +311,5 @@ export function registerIpc(deps: {
   handle('clipboard:hasImage', async () => !!(await readClipboardImage()))
 
   // ---------- prompts ----------
-  ipcMain.on('prompt:respond', (_e, id: string, value: unknown) => prompts.respond(id, value))
+  onMsg('prompt:respond', (id: string, value: unknown) => prompts.respond(id, value))
 }

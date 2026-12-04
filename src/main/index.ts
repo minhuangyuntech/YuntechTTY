@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type MenuItemConstructorOptions } from 'electron'
 import { AiService } from './ai-service'
 import { Core } from './core/manager'
 import { registerIpc } from './ipc'
@@ -12,6 +12,18 @@ if (process.env.YT_USER_DATA) app.setPath('userData', process.env.YT_USER_DATA)
 
 let win: BrowserWindow | null = null
 let dirtyCount = 0
+
+// 縱深防禦：任何 webContents 都不能嵌入 <webview>、開新視窗或導向外部網址
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-attach-webview', (ev) => ev.preventDefault())
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+})
+
+/** 介面只需要剪貼簿；相機、麥克風、定位、通知等權限一律拒絕（Electron 預設會全部允許） */
+const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write', 'clipboard-read'])
 ipcMain.on('app:dirty', (_e, n: number) => (dirtyCount = Number(n) || 0))
 const getWin = (): BrowserWindow | null => (win && !win.isDestroyed() ? win : null)
 const send = (channel: string, ...args: unknown[]): void => {
@@ -137,6 +149,8 @@ if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
 
   app.whenReady().then(() => {
     app.setAppUserModelId('tw.edu.yuntech.yuntechtty')
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)))
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
     const store = new Store(app.getPath('userData'))
     const prompts = new PromptBroker(getWin)
     const core = new Core(

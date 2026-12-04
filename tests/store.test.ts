@@ -3,8 +3,10 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
+const backend = { name: 'gnome_libsecret' }
 vi.mock('electron', () => ({
   safeStorage: {
+    getSelectedStorageBackend: () => backend.name,
     isEncryptionAvailable: () => true,
     encryptString: (s: string) => Buffer.from('enc:' + s),
     decryptString: (b: Buffer) => b.toString().replace(/^enc:/, '')
@@ -48,6 +50,33 @@ describe('Store AI settings', () => {
       expect(s.getAiKey('openrouter')).toEqual({ key: 'sk-or-saved', source: 'saved' })
     } finally {
       delete process.env.OPENROUTER_API_KEY
+    }
+  })
+})
+
+describe('Store on Linux without a keyring (basic_text)', () => {
+  it.skipIf(process.platform !== 'linux')('treats basic_text as unencrypted and removes weakly stored secrets from disk', () => {
+    const dir = tmp()
+    fs.writeFileSync(
+      path.join(dir, 'profiles.json'),
+      JSON.stringify([{ id: 'p1', name: 'lab', host: 'h', port: 22, username: 'u', auth: 'password', createdAt: 1, passwordEnc: Buffer.from('enc:pw-123').toString('base64') }])
+    )
+    fs.writeFileSync(path.join(dir, 'secrets.json'), JSON.stringify({ anthropic: Buffer.from('enc:sk-ant-x').toString('base64') }))
+    backend.name = 'basic_text'
+    try {
+      const s = new Store(dir)
+      expect(s.encryptionAvailable).toBe(false)
+      // 本次執行仍可使用
+      expect(s.resolve('p1')?.password).toBe('pw-123')
+      expect(s.getAiKey('anthropic')).toEqual({ key: 'sk-ant-x', source: 'saved' })
+      // 磁碟上已經沒有
+      expect(fs.readFileSync(path.join(dir, 'profiles.json'), 'utf8')).not.toContain('passwordEnc')
+      expect(JSON.parse(fs.readFileSync(path.join(dir, 'secrets.json'), 'utf8'))).toEqual({})
+      // 新存的密碼也不寫入磁碟
+      s.setAiKey('openai', 'sk-new')
+      expect(fs.readFileSync(path.join(dir, 'secrets.json'), 'utf8')).not.toContain('openai')
+    } finally {
+      backend.name = 'gnome_libsecret'
     }
   })
 })

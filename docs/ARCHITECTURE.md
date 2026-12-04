@@ -187,6 +187,14 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - Windows／Linux 不設原生選單，避免 Ctrl+C、Ctrl+R、Alt 等加速鍵攔截終端機輸入（例如 Ctrl+R 若觸發重新載入，會讓介面狀態全部消失）。
 - 所有遠端指令中的使用者字串都經過 `shq()`；刪除操作拒絕系統目錄與家目錄本身。
 - X11：每條連線各用一組隨機假 cookie，回連時驗證，拒絕的次數會顯示在工具面板。本機真正的 cookie 只在本機使用。
+- **IPC 來源驗證**：`ipc.ts` 的 `handle()`／`onMsg()` 只接受主視窗主框架、網址為內建頁面（`isAppUrl`）的要求。
+- **本機路徑**：`local:read`／`local:write` 只接受從「開啟／另存新檔」對話框取得的路徑（主程序記錄的 `grantedLocal`）。上傳只接受拖放的 `File` 物件，路徑由 preload 以 `webUtils.getPathForFile` 取得，介面無法自行指定。
+- **權限**：`setPermissionRequestHandler`／`setPermissionCheckHandler` 只允許剪貼簿；`web-contents-created` 全域禁止 `<webview>` 與新視窗。
+- **下載路徑**：`transfer.ts` 的 `safeLocalName()` 清理遠端檔名，`insideDir()` 確認目的地在下載資料夾內。
+- **貼上**：`shared/text.ts` 的 `sanitizePaste()` 移除控制字元與雙向控制字元；`termRegistry.safePaste()` 與終端機的 paste 事件（capture 階段）都經過它，AI 建議的指令在解析時就清理。
+- **AI 遮蔽**：`core/ai.ts` 的 `redactSecrets()` 遮蔽連線已知的密碼（`SshConnection.knownSecrets()`）、常見金鑰格式、私鑰區塊、`password=…` 的值與網址中的密碼；`baseOf()` 拒絕以 http 把金鑰送到非本機位址。
+- **safeStorage**：Linux 的 `basic_text` 後端視為無法加密，啟動時把舊版存下的密碼移到記憶體並從磁碟刪除。注意：同步 API 將在 Electron 46 移除，升級前需改為非同步 API。
+- **Electron Fuses**（`electron-builder.config.cjs`）：關閉 RunAsNode、NODE_OPTIONS、`--inspect`，開啟 asar 完整性驗證與只從 asar 載入。以 Playwright 測試打包版時可設 `YT_NO_FUSES=1`。
 
 ## 打包與啟動
 
@@ -200,6 +208,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 ## 測試
 
 - `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
+- `tests/security.test.ts`：惡意檔名與 SFTP 目錄清單的路徑穿越、貼上控制字元與 AI 建議指令清理、機密遮蔽、http 金鑰拒絕、sudo 歷史過濾、IPC 來源判斷。
 - `tests/x11.test.ts`：
   - DISPLAY 解析（含 Windows、XQuartz 路徑）與 Xauthority 比對
   - setup 封包替換：大小端、分段送達、尾端資料保留、錯誤 cookie 拒絕

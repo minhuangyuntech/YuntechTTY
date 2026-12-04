@@ -34,7 +34,7 @@ import {
   useStore,
   type TerminalTab
 } from '../store'
-import { registerTerm, registerXterm } from '../termRegistry'
+import { registerTerm, registerXterm, safePaste } from '../termRegistry'
 import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
 import { Composer } from './Composer'
@@ -79,13 +79,13 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     try {
       const text = await api.clipboard.readText()
       if (text) {
-        term.paste(text)
+        safePaste(term, text)
         return
       }
       // 剪貼簿是圖片：上傳到遠端並貼上路徑（適合 Claude Code 等代理讀取截圖）
       const p = await api.agents.pasteClipboardImage(tabRef.current.connId)
       if (p) {
-        term.paste(p + ' ')
+        safePaste(term, p + ' ')
         toast('已上傳剪貼簿圖片並貼上遠端路徑', 'success')
       }
     } catch (e) {
@@ -113,7 +113,16 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       macOptionIsMeta: true,
       rightClickSelectsWord: false,
       drawBoldTextInBrightColors: false,
-      minimumContrastRatio: 1
+      minimumContrastRatio: 1,
+      // OSC 8 超連結（顯示文字可與實際網址不同）：與一般連結相同，需按住 Ctrl／⌘ 點擊，且只開 http(s)
+      linkHandler: {
+        allowNonHttpProtocols: false,
+        activate: (e, uri) => {
+          if (!/^https?:\/\//i.test(uri)) return
+          if (e.ctrlKey || e.metaKey) void api.app.openExternal(uri)
+          else toast(`按住 Ctrl（macOS 為 ⌘）再點擊即可開啟：${uri}`, 'info')
+        }
+      }
     })
     const fit = new FitAddon()
     const search = new SearchAddon()
@@ -226,6 +235,14 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     })
 
     const el = hostRef.current!
+    // 其他途徑的貼上（Linux 中鍵、選單）也先清理控制字元再送出
+    const onPaste = (e: ClipboardEvent): void => {
+      const text = e.clipboardData?.getData('text/plain')
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (text && tabRef.current.status === 'open') safePaste(term, text)
+    }
+    el.addEventListener('paste', onPaste, true)
     const onContext = (e: MouseEvent): void => {
       e.preventDefault()
       if (!useStore.getState().settings.rightClickPaste) return
@@ -240,6 +257,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
 
     return () => {
       el.removeEventListener('contextmenu', onContext)
+      el.removeEventListener('paste', onPaste, true)
       unregister()
       dataSub.dispose()
       binSub.dispose()
@@ -513,7 +531,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               toast('終端機未連線', 'warn')
               return false
             }
-            if (text) term.paste(text)
+            if (text) safePaste(term, text)
             setTimeout(() => api.term.write(tab.id, '\r'), text ? 80 : 0)
             return true
           }}

@@ -171,15 +171,17 @@ function tmpName(): string {
   return `/tmp/.yuntechtty-${Date.now().toString(36)}-${randomBytes(6).toString('hex')}`
 }
 
-export async function writeBuffer(conn: SshConnection, p: string, buf: Buffer, sudo = false): Promise<void> {
+export async function writeBuffer(conn: SshConnection, p: string, buf: Buffer, sudo = false, mode?: number): Promise<void> {
   const s = await conn.sftp()
   if (!sudo) {
-    await sftpCall<void>((cb) => s.writeFile(p, buf, cb as never), `寫入 ${posix.basename(p)} 失敗`)
+    const opts = mode === undefined ? undefined : { mode }
+    await sftpCall<void>((cb) => (opts ? s.writeFile(p, buf, opts as never, cb as never) : s.writeFile(p, buf, cb as never)), `寫入 ${posix.basename(p)} 失敗`)
     return
   }
   // sudo：先以一般身分寫到 /tmp，再以 root 用 cat 覆寫目標（保留目標檔原本的擁有者與權限）
   const tmp = tmpName()
-  await sftpCall<void>((cb) => s.writeFile(tmp, buf, { mode: 0o600 } as never, cb as never), '寫入暫存檔失敗')
+  // wx = O_CREAT|O_EXCL：檔案已存在（例如被他人搶先建立或換成符號連結）就失敗，不會寫進別人的檔案
+  await sftpCall<void>((cb) => s.writeFile(tmp, buf, { mode: 0o600, flag: 'wx' } as never, cb as never), '寫入暫存檔失敗')
   try {
     const r = await conn.sudoExec(`cat -- ${shq(tmp)} > ${shq(p)}`, { timeoutMs: 60000 })
     if (r.code !== 0) throw new YtError('ERROR', r.stderrText.trim() || '以 sudo 寫入失敗')
@@ -280,14 +282,19 @@ export async function chownPath(
 /** 上傳剪貼簿圖片等小型資料到遠端 ~/.cache/yuntechtty/paste/，回傳絕對路徑 */
 export async function uploadPaste(conn: SshConnection, buf: Buffer, ext: string): Promise<string> {
   const home = conn.homeDir || (await conn.realpath('.'))
-  const dir = posix.join(home, '.cache/yuntechtty/paste')
-  await conn.execText(`mkdir -p ${shq(dir)}`)
+  const base = posix.join(home, '.cache/yuntechtty')
+  const dir = posix.join(base, 'paste')
+  // 截圖可能含個人資料：資料夾只給自己讀寫（共用主機上其他使用者看不到），並清掉 7 天前的舊圖
+  await conn.execText(
+    `umask 077; mkdir -p ${shq(dir)} && chmod 700 ${shq(base)} ${shq(dir)}; ` +
+      `find ${shq(dir)} -maxdepth 1 -type f -name 'paste-*' -mtime +7 -exec rm -f {} + 2>/dev/null; true`
+  )
   const d = new Date()
   const pad = (n: number): string => String(n).padStart(2, '0')
   const name = `paste-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(
     d.getMinutes()
   )}${pad(d.getSeconds())}-${randomBytes(2).toString('hex')}.${ext.replace(/[^a-z0-9]/gi, '') || 'png'}`
   const p = posix.join(dir, name)
-  await writeBuffer(conn, p, buf)
+  await writeBuffer(conn, p, buf, false, 0o600)
   return p
 }

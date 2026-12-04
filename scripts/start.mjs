@@ -42,10 +42,29 @@ if (major < 22 || (major === 22 && minor < 12)) {
   process.exit(1)
 }
 
-// 1. 相依套件
+// 1. 相依套件：第一次執行，或 package-lock.json 比上次安裝新（git pull 帶來的套件更新、安全修補）時安裝
+const lockFile = path.join(root, 'package-lock.json')
+const installedLock = path.join(root, 'node_modules', '.package-lock.json')
+const mtime = (f) => {
+  try {
+    return fs.statSync(f).mtimeMs
+  } catch {
+    return 0
+  }
+}
 if (!fs.existsSync(path.join(root, 'node_modules', 'electron', 'package.json'))) {
   log('第一次執行：安裝相依套件，約需數分鐘…')
   runNpm(['install'])
+} else if (mtime(lockFile) > mtime(installedLock)) {
+  log('套件清單已更新：安裝新版相依套件…')
+  runNpm(['install'])
+  // npm 沒有變更時不一定會改寫 .package-lock.json，手動更新時間，避免每次啟動都重裝
+  try {
+    const now = new Date()
+    fs.utimesSync(installedLock, now, now)
+  } catch {
+    /* ignore */
+  }
 }
 
 // 2. Electron 執行檔（npm install 的 postinstall 若被略過或中斷，這裡補下載）

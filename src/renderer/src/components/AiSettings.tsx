@@ -427,6 +427,13 @@ export function AiSettingsSection(): React.JSX.Element {
         <input type="checkbox" checked={ai.autoTranslateDefault} onChange={(e) => set({ autoTranslateDefault: e.target.checked })} />
         新開的 AI 代理分頁自動開啟 AI 助理並翻譯回覆
       </label>
+      <label className="check">
+        <input type="checkbox" checked={ai.redactSecrets !== false} onChange={(e) => set({ redactSecrets: e.target.checked })} />
+        送出前遮蔽敏感資訊（登入與 sudo 密碼、API Key、Token、私鑰、password=… 的值）
+      </label>
+      <span className="muted small">
+        隱私：翻譯、摘要與指令助手會把終端機畫面或代理回覆送到上面選擇的服務（遠端 Claude Code 模式則經由遠端主機送出），請依所屬單位的規定使用。遮蔽只能攔下常見格式，請勿在畫面上顯示不能外流的資料。
+      </span>
 
       <div className="btn-row">
         <button className="btn btn-sm" onClick={() => void test()} disabled={testing}>
