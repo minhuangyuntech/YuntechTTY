@@ -240,6 +240,19 @@ macOS 上請將 Ctrl 換成 ⌘。為了不影響終端機操作，Windows／Lin
 
 設定檔位置：Windows `%APPDATA%\YuntechTTY`、macOS `~/Library/Application Support/YuntechTTY`、Linux `~/.config/YuntechTTY`。
 
+## 更新
+
+在已安裝的電腦上執行 `git pull`，再執行 `start.bat`（或 `./start.sh`）即可。啟動程式會發現套件清單更新而自動安裝，並重新建置。
+
+如果 `git pull` 出現「Your local changes to the following files would be overwritten by merge: package-lock.json」，代表舊版啟動程式安裝套件時改寫了這個檔案。這不是你的修改，可直接捨棄後再更新：
+
+```
+git checkout -- package-lock.json
+git pull
+```
+
+新版啟動程式安裝時不會再改寫 `package-lock.json`。
+
 ## 已知限制
 
 - OpenSSH 預設每條連線最多 10 個通道（`MaxSessions`），終端機分頁、SFTP、背景指令都會占用。分頁很多時，請用右鍵「另開一條新連線」。

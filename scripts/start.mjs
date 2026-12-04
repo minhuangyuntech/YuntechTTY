@@ -43,6 +43,9 @@ if (major < 22 || (major === 22 && minor < 12)) {
 }
 
 // 1. 相依套件：第一次執行，或 package-lock.json 比上次安裝新（git pull 帶來的套件更新、安全修補）時安裝
+//    --no-save：照 package-lock.json 安裝，但不改寫它。不同版本的 npm 會改寫 lockfile 的細節，
+//    留下「本機修改」，之後 git pull 就會失敗（Your local changes … would be overwritten）。
+const INSTALL = ['install', '--no-save', '--no-audit', '--no-fund']
 const lockFile = path.join(root, 'package-lock.json')
 const installedLock = path.join(root, 'node_modules', '.package-lock.json')
 const mtime = (f) => {
@@ -54,10 +57,10 @@ const mtime = (f) => {
 }
 if (!fs.existsSync(path.join(root, 'node_modules', 'electron', 'package.json'))) {
   log('第一次執行：安裝相依套件，約需數分鐘…')
-  runNpm(['install'])
+  runNpm(INSTALL)
 } else if (mtime(lockFile) > mtime(installedLock)) {
   log('套件清單已更新：安裝新版相依套件…')
-  runNpm(['install'])
+  runNpm(INSTALL)
   // npm 沒有變更時不一定會改寫 .package-lock.json，手動更新時間，避免每次啟動都重裝
   try {
     const now = new Date()

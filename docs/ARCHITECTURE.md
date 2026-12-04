@@ -201,7 +201,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - `electron-builder.config.cjs` 的 `electronDist` hook：打包本機同平台、同架構時，直接使用 `node_modules/electron/dist`，避免再從 GitHub 下載 Electron 而逾時；`afterPack` 會移除隨附的 `default_app.asar`。
 - `start.bat`／`start.sh` 呼叫 `scripts/start.mjs`，啟動前依序處理：
   1. 檢查 Node 版本。
-  2. 缺少相依套件時執行 `npm install`；Electron 執行檔不見時補下載。
+  2. 缺少相依套件，或 `package-lock.json` 比上次安裝新（例如 git pull 帶來更新）時，執行 `npm install --no-save`：照 lockfile 安裝但不改寫它，避免不同版本的 npm 留下本機修改、讓下次 git pull 失敗。Electron 執行檔不見時補下載。
   3. 原始碼比建置結果新時才重新建置。
   4. 以 detached 方式啟動程式，命令視窗關閉也不影響。
 
