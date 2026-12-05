@@ -7,11 +7,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 最小權限：只需讀取程式碼（上傳成品用 actions 自己的權杖，不需要 contents: write）
 permissions:
   contents: read
 
 jobs:
-  test:
+  # 型別檢查、單元測試與建置。通過後就打包，不必等 SSH 整合測試
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +23,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: 單元測試（未設 YT_TEST_SSH，需要測試 sshd 的項目會略過）
+        run: npm test
+      - run: npm run build
+
+  # SSH 整合測試與 E2E：依賴測試環境，與打包分開執行
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: 建立測試用 sshd
         run: bash tests/setup-test-sshd.sh
       - name: 整合測試（SSH / SFTP / sudo / 轉送 / 代理偵測）
@@ -32,6 +48,20 @@ jobs:
         run: |
           npm run build
           xvfb-run -a npm run test:e2e
+      - name: 失敗時的診斷資訊
+        if: failure()
+        run: |
+          set +e
+          echo '--- /etc/skel 與 ytuser 的家目錄'
+          ls -la /etc/skel /home/ytuser
+          echo '--- ytuser 互動登入 shell 的 PATH 與耗時'
+          time (sudo -u ytuser -H bash -lic 'echo "PATH=$PATH"' </dev/null 2>&1 | tail -5)
+          echo '--- root 登入 shell 的耗時'
+          time (sudo -i bash -c 'echo root-ok' </dev/null 2>&1 | tail -3)
+          echo '--- sudo 與 tmux'
+          sudo --version | head -1
+          sudo -l -U ytuser
+          tmux -V
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,7 +70,7 @@ jobs:
           if-no-files-found: ignore
 
   package:
-    needs: test
+    needs: check
     strategy:
       fail-fast: false
       matrix:
@@ -66,4 +96,4 @@ jobs:
             release/*/*.dmg
             release/*/*.AppImage
             release/*/*.deb
-          if-no-files-found: ignore
+          if-no-files-found: error
