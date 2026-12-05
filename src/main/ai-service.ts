@@ -15,6 +15,7 @@ import {
 import { YtError } from './core/errors'
 import type { Core } from './core/manager'
 import type { Store } from './store'
+import { t as tt } from '@shared/i18n'
 
 /** 連線測試／載入模型的逾時 */
 const PROBE_TIMEOUT_MS = 20000
@@ -81,7 +82,7 @@ export class AiService {
     this.runs.set(reqId, ctrl)
     const cfg = this.config()
     try {
-      if (!req.text.trim()) throw new YtError('AI_EMPTY', '沒有可處理的內容')
+      if (!req.text.trim()) throw new YtError('AI_EMPTY', tt('沒有可處理的內容'))
       // 隱私：送出前遮蔽已知密碼與常見金鑰格式（設定可關閉）
       const text =
         this.store.settings.ai.redactSecrets === false
@@ -92,12 +93,12 @@ export class AiService {
         signal: ctrl.signal,
         onDelta: (t) => this.send('ai:delta', reqId, t),
         runRemote: (command, instruction, stdin, onOut, signal) => {
-          if (!req.connId) throw new YtError('AI_REMOTE', '遠端代理模式需要在已連線的分頁中使用')
+          if (!req.connId) throw new YtError('AI_REMOTE', tt('遠端代理模式需要在已連線的分頁中使用'))
           return this.core.runRemoteAi(req.connId, command, instruction, stdin, onOut, signal)
         }
       })
     } catch (e) {
-      if (ctrl.signal.aborted) throw new YtError('CANCELED', '已取消')
+      if (ctrl.signal.aborted) throw new YtError('CANCELED', tt('已取消'))
       throw e
     } finally {
       this.runs.delete(reqId)

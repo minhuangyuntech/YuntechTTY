@@ -7,6 +7,7 @@ import type { TransferInfo } from '@shared/types'
 import type { SshConnection, UiBridge } from './connection'
 import { YtError, toYtError } from './errors'
 import { exists, sftpStat } from './files'
+import { t as tt } from '@shared/i18n'
 
 interface PlanFile {
   local: string
@@ -41,7 +42,7 @@ export function insideDir(base: string, target: string, p: typeof path = path): 
   const b = p.resolve(base)
   const t = p.resolve(target)
   if (t !== b && !t.startsWith(b.endsWith(p.sep) ? b : b + p.sep))
-    throw new YtError('UNSAFE_PATH', `拒絕寫入下載資料夾以外的位置：${target}`)
+    throw new YtError('UNSAFE_PATH', tt('拒絕寫入下載資料夾以外的位置：{target}', { target }))
   return t
 }
 
@@ -135,18 +136,18 @@ export class Transfers {
     for (const t of tops) if (await exists(s, t)) conflicts.push(posix.basename(t))
     if (conflicts.length) {
       const ok = await ui.confirm({
-        title: '覆寫確認',
-        message: `遠端已存在：${conflicts.slice(0, 8).join('、')}${conflicts.length > 8 ? ' …' : ''}\n要覆寫嗎？`,
+        title: tt('覆寫確認'),
+        message: tt('遠端已存在：{v}{v2}\n要覆寫嗎？', { v: conflicts.slice(0, 8).join('、'), v2: conflicts.length > 8 ? ' …' : '' }),
         danger: true,
-        okLabel: '覆寫'
+        okLabel: tt('覆寫')
       })
-      if (!ok) throw new YtError('CANCELED', '已取消上傳')
+      if (!ok) throw new YtError('CANCELED', tt('已取消上傳'))
     }
     const info: TransferInfo = {
       id: randomUUID(),
       connId,
       direction: 'upload',
-      label: localPaths.length === 1 ? path.basename(localPaths[0]) : `${localPaths.length} 個項目`,
+      label: localPaths.length === 1 ? path.basename(localPaths[0]) : tt('{length} 個項目', { length: localPaths.length }),
       bytes: 0,
       total: plan.total,
       files: plan.files.length,
@@ -163,7 +164,7 @@ export class Transfers {
         } else if (!(await exists(s, d))) await sftpCall<void>((cb) => s.mkdir(d, cb as never))
       }
       for (const f of plan.files) {
-        if (this.canceled.has(info.id)) throw new YtError('CANCELED', '已取消')
+        if (this.canceled.has(info.id)) throw new YtError('CANCELED', tt('已取消'))
         const target = opts.sudo ? `/tmp/.yuntechtty-up-${randomUUID()}` : f.remote
         let prev = 0
         await sftpCall<void>((cb) =>
@@ -221,18 +222,18 @@ export class Transfers {
     const conflicts = remotePaths.map((rp) => safeLocalName(posix.basename(rp))).filter((n) => fs.existsSync(path.join(localDir, n)))
     if (conflicts.length) {
       const ok = await ui.confirm({
-        title: '覆寫確認',
-        message: `本機已存在：${conflicts.slice(0, 8).join('、')}${conflicts.length > 8 ? ' …' : ''}\n要覆寫嗎？`,
+        title: tt('覆寫確認'),
+        message: tt('本機已存在：{v}{v2}\n要覆寫嗎？', { v: conflicts.slice(0, 8).join('、'), v2: conflicts.length > 8 ? ' …' : '' }),
         danger: true,
-        okLabel: '覆寫'
+        okLabel: tt('覆寫')
       })
-      if (!ok) throw new YtError('CANCELED', '已取消下載')
+      if (!ok) throw new YtError('CANCELED', tt('已取消下載'))
     }
     const info: TransferInfo = {
       id: randomUUID(),
       connId,
       direction: 'download',
-      label: remotePaths.length === 1 ? posix.basename(remotePaths[0]) : `${remotePaths.length} 個項目`,
+      label: remotePaths.length === 1 ? posix.basename(remotePaths[0]) : tt('{length} 個項目', { length: remotePaths.length }),
       bytes: 0,
       total: plan.total,
       files: plan.files.length,
@@ -244,7 +245,7 @@ export class Transfers {
     try {
       for (const d of plan.dirs) await fs.promises.mkdir(d, { recursive: true })
       for (const f of plan.files) {
-        if (this.canceled.has(info.id)) throw new YtError('CANCELED', '已取消')
+        if (this.canceled.has(info.id)) throw new YtError('CANCELED', tt('已取消'))
         if (opts.sudo) {
           const out = fs.createWriteStream(f.local)
           try {
@@ -255,7 +256,7 @@ export class Transfers {
               },
               timeoutMs: 0
             })
-            if (r.code !== 0) throw new YtError('ERROR', r.stderrText.trim() || '下載失敗（sudo 模式不支援資料夾）')
+            if (r.code !== 0) throw new YtError('ERROR', r.stderrText.trim() || tt('下載失敗（sudo 模式不支援資料夾）'))
           } finally {
             await new Promise<void>((res) => out.end(() => res()))
           }

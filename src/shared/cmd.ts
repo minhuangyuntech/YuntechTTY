@@ -1,4 +1,5 @@
 import { sanitizePaste } from './text'
+import { t, tk } from './i18n'
 // 指令助手共用邏輯：AI 建議結果解析、指令風險判斷
 
 export type CmdLang = 'linux' | 'python'
@@ -25,32 +26,32 @@ export function maxRisk(a: CmdRisk, b: CmdRisk): CmdRisk {
 }
 
 const DANGER: [RegExp, string][] = [
-  [/\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(\/|\/\*|~\/?|\$HOME\/?|\*|\.\/?\*?)(\s|$|;|&)/, '遞迴刪除根目錄、家目錄或整個目前目錄'],
-  [/\bmkfs(\.\w+)?\b/, '格式化檔案系統，會清除整個磁碟分割區'],
-  [/\bdd\b[^|;&]*\bof=\/dev\//, '直接寫入磁碟裝置，可能毀損整顆硬碟'],
-  [/>\s*\/dev\/(sd|nvme|vd|hd|mmcblk)\w*/, '直接覆寫磁碟裝置'],
-  [/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, 'fork bomb，會耗盡系統資源'],
-  [/\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)\S+\s+\/(\s|$)/, '遞迴變更根目錄權限'],
-  [/\bchown\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)\S+\s+\/(\s|$)/, '遞迴變更根目錄擁有者'],
-  [/\bwipefs\b|\bshred\b/, '抹除資料'],
-  [/\bkill\s+-9\s+-1\b/, '結束所有程序']
+  [/\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\s+(-[a-zA-Z]+\s+)*(\/|\/\*|~\/?|\$HOME\/?|\*|\.\/?\*?)(\s|$|;|&)/, tk('遞迴刪除根目錄、家目錄或整個目前目錄')],
+  [/\bmkfs(\.\w+)?\b/, tk('格式化檔案系統，會清除整個磁碟分割區')],
+  [/\bdd\b[^|;&]*\bof=\/dev\//, tk('直接寫入磁碟裝置，可能毀損整顆硬碟')],
+  [/>\s*\/dev\/(sd|nvme|vd|hd|mmcblk)\w*/, tk('直接覆寫磁碟裝置')],
+  [/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/, tk('fork bomb，會耗盡系統資源')],
+  [/\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)\S+\s+\/(\s|$)/, tk('遞迴變更根目錄權限')],
+  [/\bchown\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)\S+\s+\/(\s|$)/, tk('遞迴變更根目錄擁有者')],
+  [/\bwipefs\b|\bshred\b/, tk('抹除資料')],
+  [/\bkill\s+-9\s+-1\b/, tk('結束所有程序')]
 ]
 
 const CAUTION: [RegExp, string][] = [
-  [/\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rRf]/, '刪除檔案（加了 -r 或 -f，無法復原）'],
-  [/\bfind\b.*\s-delete\b|\bfind\b.*-exec\s+rm\b/, '會刪除找到的檔案'],
-  [/\b(shutdown|reboot|halt|poweroff)\b|\binit\s+[06]\b/, '關機或重新開機'],
-  [/(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/, '直接執行網路下載的腳本'],
-  [/\bsudo\b|\bsu\s+-?\s*$|\bsu\s+root\b/, '以 root 權限執行'],
-  [/\bgit\s+(push\b.*(--force|-f\b)|reset\s+--hard|clean\s+-[a-zA-Z]*f)/, '會覆寫或丟棄 Git 歷史／未提交的變更'],
-  [/\b(drop|truncate)\s+(database|table)\b/i, '刪除資料庫或資料表'],
-  [/\bkillall\b|\bpkill\b|\bkill\s+-9\b/, '強制結束程序'],
-  [/\bchmod\s+(-R\s+)?0?777\b/, '開放所有人讀寫執行'],
-  [/\b(systemctl|service)\s+(stop|disable|mask|restart)\b/, '停止或重啟系統服務'],
-  [/(^|[^>0-9&])>\s*(?!\/dev\/null)[^\s>&|]/, '用 > 會覆寫目標檔案內容'],
-  [/\bmv\s+(-[a-zA-Z]+\s+)*\S+\s+\/(etc|usr|bin|lib|boot)\b/, '移動檔案到系統目錄'],
-  [/\b(apt(-get)?|dnf|yum|pacman|zypper)\s+(remove|purge|autoremove|-R)/, '移除系統套件'],
-  [/\bpip3?\s+install\b(?!.*(--user|-r\s|venv))/, 'pip 安裝套件；建議在虛擬環境中執行，避免影響系統 Python']
+  [/\brm\s+(-[a-zA-Z]*\s+)*-[a-zA-Z]*[rRf]/, tk('刪除檔案（加了 -r 或 -f，無法復原）')],
+  [/\bfind\b.*\s-delete\b|\bfind\b.*-exec\s+rm\b/, tk('會刪除找到的檔案')],
+  [/\b(shutdown|reboot|halt|poweroff)\b|\binit\s+[06]\b/, tk('關機或重新開機')],
+  [/(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/, tk('直接執行網路下載的腳本')],
+  [/\bsudo\b|\bsu\s+-?\s*$|\bsu\s+root\b/, tk('以 root 權限執行')],
+  [/\bgit\s+(push\b.*(--force|-f\b)|reset\s+--hard|clean\s+-[a-zA-Z]*f)/, tk('會覆寫或丟棄 Git 歷史／未提交的變更')],
+  [/\b(drop|truncate)\s+(database|table)\b/i, tk('刪除資料庫或資料表')],
+  [/\bkillall\b|\bpkill\b|\bkill\s+-9\b/, tk('強制結束程序')],
+  [/\bchmod\s+(-R\s+)?0?777\b/, tk('開放所有人讀寫執行')],
+  [/\b(systemctl|service)\s+(stop|disable|mask|restart)\b/, tk('停止或重啟系統服務')],
+  [/(^|[^>0-9&])>\s*(?!\/dev\/null)[^\s>&|]/, tk('用 > 會覆寫目標檔案內容')],
+  [/\bmv\s+(-[a-zA-Z]+\s+)*\S+\s+\/(etc|usr|bin|lib|boot)\b/, tk('移動檔案到系統目錄')],
+  [/\b(apt(-get)?|dnf|yum|pacman|zypper)\s+(remove|purge|autoremove|-R)/, tk('移除系統套件')],
+  [/\bpip3?\s+install\b(?!.*(--user|-r\s|venv))/, tk('pip 安裝套件；建議在虛擬環境中執行，避免影響系統 Python')]
 ]
 
 /** 以規則判斷指令風險（與 AI 回報的風險取較高者） */
@@ -60,12 +61,12 @@ export function assessRisk(command: string): { risk: CmdRisk; reasons: string[] 
   for (const [re, why] of DANGER)
     if (re.test(command)) {
       risk = 'danger'
-      reasons.push(why)
+      reasons.push(t(why))
     }
   for (const [re, why] of CAUTION)
     if (re.test(command)) {
       risk = maxRisk(risk, 'caution')
-      if (!reasons.includes(why)) reasons.push(why)
+      if (!reasons.includes(t(why))) reasons.push(t(why))
     }
   return { risk, reasons }
 }

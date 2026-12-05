@@ -33,6 +33,7 @@ import type { CmdLang } from '@shared/cmd'
 import { TerminalSession } from './terminal'
 import { Transfers } from './transfer'
 import { probeXServer } from './x11'
+import { t as tt } from '@shared/i18n'
 
 export interface CoreEvents {
   connStatus(info: ConnInfo): void
@@ -106,7 +107,7 @@ export class Core {
 
   connInfo(id: string): ConnInfo {
     const e = this.conns.get(id)
-    if (!e) throw new YtError('NOTFOUND', '找不到此連線')
+    if (!e) throw new YtError('NOTFOUND', tt('找不到此連線'))
     const p = e.conn.params
     return {
       id,
@@ -135,13 +136,13 @@ export class Core {
 
   conn(connId: string): SshConnection {
     const e = this.conns.get(connId)
-    if (!e) throw new YtError('NOTFOUND', '找不到此連線，請重新連線')
+    if (!e) throw new YtError('NOTFOUND', tt('找不到此連線，請重新連線'))
     return e.conn
   }
 
   async openConnection(profileId: string, connId: string): Promise<ConnInfo> {
     const params = this.deps.profiles.resolve(profileId)
-    if (!params) throw new YtError('NOTFOUND', '找不到連線設定')
+    if (!params) throw new YtError('NOTFOUND', tt('找不到連線設定'))
     let entry = this.conns.get(connId)
     if (!entry) {
       const conn = new SshConnection(connId, params, {
@@ -423,7 +424,7 @@ export class Core {
   async launchX11App(connId: string, appId: string, command: string): Promise<X11App> {
     const c = this.conn(connId)
     const cmd = command.trim()
-    if (!cmd) throw new YtError('EMPTY', '請輸入要執行的程式')
+    if (!cmd) throw new YtError('EMPTY', tt('請輸入要執行的程式'))
     const ipath = await interactivePath(c)
     const script =
       `echo "__YTPID__$$"; cd "$HOME" 2>/dev/null; ` +
@@ -477,9 +478,9 @@ export class Core {
     })
       .then((r) => {
         let out = entry.info.output
-        if (r.code === 127) out += '\n（找不到指令。Ubuntu／Debian 可用 sudo apt install x11-apps 安裝 xeyes、xclock 等測試程式）'
+        if (r.code === 127) out += tt('\n（找不到指令。Ubuntu／Debian 可用 sudo apt install x11-apps 安裝 xeyes、xclock 等測試程式）')
         if (/cannot open display|can't open display|unable to open display/i.test(out))
-          out += '\n（無法開啟畫面：請在「診斷」確認本機 X 伺服器與遠端 X11 設定）'
+          out += tt('\n（無法開啟畫面：請在「診斷」確認本機 X 伺服器與遠端 X11 設定）')
         update({ status: 'exited', code: r.code, signal: r.signal, endedAt: Date.now(), output: out.slice(-X11_OUTPUT_TAIL) })
       })
       .catch((e) => update({ status: 'error', endedAt: Date.now(), output: (entry.info.output + '\n' + (e as Error).message.replace(/^\[\w+\]\s*/, '')).trim() }))
@@ -513,15 +514,15 @@ export class Core {
     const c = this.conn(connId)
     const checks: X11Check[] = []
     const probe = await probeXServer(this.deps.x11Config?.() ?? {})
-    checks.push({ ok: probe.ok, label: '本機 X 伺服器', detail: probe.message })
+    checks.push({ ok: probe.ok, label: tt('本機 X 伺服器'), detail: probe.message })
     let display = ''
     try {
       const r = await c.exec(`printf '__D__%s\\n' "$DISPLAY"`, { x11: true, timeoutMs: 15000 })
       display = /__D__(.*)/.exec(r.stdout.toString('utf8'))?.[1].trim() ?? ''
       checks.push({
         ok: !!display,
-        label: '遠端允許 X11 轉送',
-        detail: display ? `sshd 已設定 DISPLAY=${display}` : 'sshd 接受了要求，但沒有設定 DISPLAY'
+        label: tt('遠端允許 X11 轉送'),
+        detail: display ? tt('sshd 已設定 DISPLAY={display}', { display }) : tt('sshd 接受了要求，但沒有設定 DISPLAY')
       })
     } catch (e) {
       const info = await c
@@ -536,18 +537,18 @@ export class Core {
       const looksOn = /x11forwarding\s+yes/i.test(cfg) && !/x11forwarding\s+no/i.test(cfg)
       checks.push({
         ok: false,
-        label: '遠端允許 X11 轉送',
+        label: tt('遠端允許 X11 轉送'),
         detail:
           `${(e as Error).message.replace(/^\[\w+\]\s*/, '').replace(/（可在.*）$/, '')}。` +
-          (cfgLine ? `/etc/ssh/sshd_config 中的設定：${cfgLine}。` : '') +
+          (cfgLine ? tt('/etc/ssh/sshd_config 中的設定：{cfgLine}。', { cfgLine }) : '') +
           (looksOn
-            ? '設定檔看起來已允許，可能是 sshd 尚未重新載入設定、Match 區塊另有限制、使用了其他設定檔，或缺少 xauth。'
-            : '需由管理員在 /etc/ssh/sshd_config 設定「X11Forwarding yes」，再執行 sudo systemctl reload ssh（或 sshd）。')
+            ? tt('設定檔看起來已允許，可能是 sshd 尚未重新載入設定、Match 區塊另有限制、使用了其他設定檔，或缺少 xauth。')
+            : tt('需由管理員在 /etc/ssh/sshd_config 設定「X11Forwarding yes」，再執行 sudo systemctl reload ssh（或 sshd）。'))
       })
       checks.push({
         ok: info ? !!xauth : null,
-        label: '遠端 xauth',
-        detail: xauth ? `已安裝：${xauth}` : info ? '未安裝。Ubuntu／Debian：sudo apt install xauth；RHEL／Rocky：sudo dnf install xorg-x11-xauth' : '無法檢查'
+        label: tt('遠端 xauth'),
+        detail: xauth ? tt('已安裝：{xauth}', { xauth }) : info ? tt('未安裝。Ubuntu／Debian：sudo apt install xauth；RHEL／Rocky：sudo dnf install xorg-x11-xauth') : tt('無法檢查')
       })
     }
     if (display) {
@@ -561,15 +562,15 @@ export class Core {
         const r = await c.exec(test, { x11: true, timeoutMs: 20000 })
         const out = (r.stdout.toString('utf8') + r.stderr.toString('utf8')).trim()
         if (out.includes('__NOTOOL__'))
-          checks.push({ ok: null, label: '端對端測試', detail: '略過：遠端沒有 xdpyinfo、xset 或 tkinter。可安裝 x11-utils 後再試，或直接啟動要用的程式' })
+          checks.push({ ok: null, label: tt('端對端測試'), detail: tt('略過：遠端沒有 xdpyinfo、xset 或 tkinter。可安裝 x11-utils 後再試，或直接啟動要用的程式') })
         else
           checks.push({
             ok: r.code === 0 && !/unable|cannot|can't|refused|error/i.test(out),
-            label: '端對端測試（遠端程式 → 本機畫面）',
-            detail: out.split('\n').map((l) => l.trim()).join('\n') || `結束碼 ${r.code}`
+            label: tt('端對端測試（遠端程式 → 本機畫面）'),
+            detail: out.split('\n').map((l) => l.trim()).join('\n') || tt('結束碼 {code}', { code: r.code })
           })
       } catch (e) {
-        checks.push({ ok: false, label: '端對端測試', detail: (e as Error).message.replace(/^\[\w+\]\s*/, '') })
+        checks.push({ ok: false, label: tt('端對端測試'), detail: (e as Error).message.replace(/^\[\w+\]\s*/, '') })
       }
     }
     return checks
@@ -604,12 +605,12 @@ export class Core {
       }
     })
     out += dec.end()
-    if (signal?.aborted) throw new YtError('CANCELED', '已取消')
+    if (signal?.aborted) throw new YtError('CANCELED', tt('已取消'))
     if (r.code !== 0) {
       const err = r.stderr.toString('utf8').trim()
       if (r.code === 127 || /command not found|not found/i.test(err))
-        throw new YtError('AI_REMOTE', `遠端找不到「${command.split(/\s+/)[0]}」，請先安裝並登入，或改用 API Key 模式`)
-      throw new YtError('AI_REMOTE', err.slice(0, 600) || `遠端指令結束代碼 ${r.code}`)
+        throw new YtError('AI_REMOTE', tt('遠端找不到「{v}」，請先安裝並登入，或改用 API Key 模式', { v: command.split(/\s+/)[0] }))
+      throw new YtError('AI_REMOTE', err.slice(0, 600) || tt('遠端指令結束代碼 {code}', { code: r.code }))
     }
     return out.trim()
   }
@@ -646,11 +647,11 @@ export class Core {
 
   async addForward(connId: string, spec: PortForwardSpec): Promise<void> {
     const e = this.conns.get(connId)
-    if (!e) throw new YtError('NOTFOUND', '找不到此連線')
+    if (!e) throw new YtError('NOTFOUND', tt('找不到此連線'))
     for (const [cid, other] of this.conns)
       for (const f of other.forwards.values())
         if (f.spec.localPort === spec.localPort && f.status === 'listening' && !(cid === connId && f.spec.id === spec.id))
-          throw new YtError('EADDRINUSE', `本機連接埠 ${spec.localPort} 已被其他轉送使用`)
+          throw new YtError('EADDRINUSE', tt('本機連接埠 {localPort} 已被其他轉送使用', { localPort: spec.localPort }))
     e.forwards.get(spec.id)?.stop()
     const f = new LocalForward(spec, e.conn, () => this.emitForwards())
     e.forwards.set(spec.id, f)

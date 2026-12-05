@@ -26,6 +26,14 @@
   color-scheme: dark;
 }
 
+/* 簡體中文與日文介面改用對應字型，避免字形混用 */
+:root:lang(zh-Hans) {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans SC', system-ui, sans-serif;
+}
+:root:lang(ja) {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', 'Yu Gothic UI', 'Meiryo UI', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+}
+
 :root[data-theme='light'] {
   --bg: #fbfbfc;
   --bg-1: #f3f4f6;

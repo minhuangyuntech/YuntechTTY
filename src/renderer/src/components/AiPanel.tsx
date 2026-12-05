@@ -5,6 +5,7 @@ import type { AiKeyStatus, TranscriptCursor, TranscriptMessage } from '@shared/t
 import { runAi, type AiJob } from '../aiClient'
 import { api, toast, toastError, updateTerm, useStore, type TerminalTab } from '../store'
 import { Markdown } from './Markdown'
+import { t as tt } from '@shared/i18n'
 
 const TRANSCRIPT_AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'pi' }
 type Source = 'claude' | 'codex' | 'pi' | 'screen'
@@ -33,24 +34,24 @@ export function useAiStatus(): { label: string; ready: boolean; warn?: string } 
   useEffect(() => {
     if (!settingsOpen) api.ai.keyStatus().then(setKeys).catch(() => undefined)
   }, [settingsOpen])
-  if (ai.provider === 'remote-cli') return { label: `遠端 ${ai.remoteCommand}`, ready: true }
+  if (ai.provider === 'remote-cli') return { label: tt('遠端 {remoteCommand}', { remoteCommand: ai.remoteCommand }), ready: true }
   if (ai.provider === 'anthropic') {
     const ok = keys ? keys.anthropic !== 'none' : true
-    return { label: `Claude API・${ai.anthropicModel}`, ready: ok, warn: ok ? undefined : '尚未設定 Anthropic API Key' }
+    return { label: `Claude API・${ai.anthropicModel}`, ready: ok, warn: ok ? undefined : tt('尚未設定 Anthropic API Key') }
   }
   if (ai.provider === 'openrouter') {
     const ok = keys ? keys.openrouter !== 'none' : true
     return {
-      label: `OpenRouter・${ai.openrouterModel || '（未選擇模型）'}`,
+      label: `OpenRouter・${ai.openrouterModel || tt('（未選擇模型）')}`,
       ready: ok && !!ai.openrouterModel,
-      warn: !ok ? '尚未設定 OpenRouter API Key' : !ai.openrouterModel ? '尚未選擇模型（設定 → 載入可用模型）' : undefined
+      warn: !ok ? tt('尚未設定 OpenRouter API Key') : !ai.openrouterModel ? tt('尚未選擇模型（設定 → 載入可用模型）') : undefined
     }
   }
   const ok = (keys ? keys.openai !== 'none' : true) || /localhost|127\.0\.0\.1/.test(ai.openaiBaseUrl)
   return {
-    label: `OpenAI 相容・${ai.openaiModel || '（未設定模型）'}`,
+    label: tt('OpenAI 相容・{v}', { v: ai.openaiModel || tt('（未設定模型）') }),
     ready: ok && !!ai.openaiModel,
-    warn: !ai.openaiModel ? '尚未設定模型名稱' : ok ? undefined : '尚未設定 API Key'
+    warn: !ai.openaiModel ? tt('尚未設定模型名稱') : ok ? undefined : tt('尚未設定 API Key')
   }
 }
 
@@ -183,23 +184,23 @@ export function AiPanel({
       if (transcriptSource) {
         const r = await readTranscript(null)
         const last = [...r.messages].reverse().find((m) => m.role === 'assistant')
-        if (!last) return toast(`找不到 ${TRANSCRIPT_AGENTS[source]} 的回覆紀錄，改用「翻譯畫面」試試`, 'warn')
+        if (!last) return toast(tt('找不到 {v} 的回覆紀錄，改用「翻譯畫面」試試', { v: TRANSCRIPT_AGENTS[source] }), 'warn')
         seenRef.current.add(last.id)
         enqueue('reply', last.text, `${last.id}:${Date.now()}`, last.ts)
       } else enqueue('screen', await screenText(60))
     } catch (e) {
-      toastError(e, '讀取失敗')
+      toastError(e, tt('讀取失敗'))
     }
   }
 
   const translateSelection = (): void => {
     const sel = getSelection()
-    if (!sel.trim()) return toast('請先在終端機中選取要翻譯的文字', 'info')
+    if (!sel.trim()) return toast(tt('請先在終端機中選取要翻譯的文字'), 'info')
     enqueue('selection', sel)
   }
 
   const formatTranscript = (msgs: TranscriptMessage[]): string =>
-    msgs.map((m) => `${m.role === 'user' ? '【使用者】' : '【代理】'}\n${m.text}`).join('\n\n')
+    msgs.map((m) => `${m.role === 'user' ? tt('【使用者】') : tt('【代理】')}\n${m.text}`).join('\n\n')
 
   const summarize = async (): Promise<void> => {
     summaryJob.current?.cancel()
@@ -211,12 +212,12 @@ export function AiPanel({
         const r = await readTranscript(null)
         if (r.messages.length) {
           input = formatTranscript(r.messages)
-          basis = `${TRANSCRIPT_AGENTS[source]} 紀錄 ${r.messages.length} 則`
+          basis = tt('{v} 紀錄 {length} 則', { v: TRANSCRIPT_AGENTS[source], length: r.messages.length })
         }
       }
       if (!input) {
         input = await screenText(1500)
-        basis = '終端機畫面內容'
+        basis = tt('終端機畫面內容')
       }
       const job = runAi('summary', input, tab.connId, (acc) => setSummary({ text: acc, status: 'running', basis }))
       summaryJob.current = job
@@ -224,7 +225,7 @@ export function AiPanel({
       setSummary({ text: out, status: 'done', basis })
     } catch (e) {
       const msg = errText(e)
-      setSummary((s) => ({ ...s, status: msg.includes('已取消') ? 'done' : 'error', error: msg }))
+      setSummary((s) => ({ ...s, status: msg.includes(tt('已取消')) ? 'done' : 'error', error: msg }))
     } finally {
       summaryJob.current = null
     }
@@ -232,7 +233,7 @@ export function AiPanel({
 
   const copy = (t: string): void => {
     void api.clipboard.writeText(t)
-    toast('已複製', 'success')
+    toast(tt('已複製'), 'success')
   }
 
   const fmtTime = (ts: number): string => new Date(ts).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
@@ -241,34 +242,34 @@ export function AiPanel({
     <div className="ai-panel">
       <div className="ai-head">
         <Sparkles size={15} className="ai-icon" />
-        <span className="ai-title">AI 助理</span>
+        <span className="ai-title">{tt('AI 助理')}</span>
         <div className="seg">
           <button className={mode === 'translate' ? 'on' : ''} onClick={() => setMode('translate')}>
-            <Languages size={13} /> 翻譯
+            <Languages size={13} /> {tt('翻譯')}
           </button>
           <button className={mode === 'summary' ? 'on' : ''} onClick={() => setMode('summary')}>
-            <FileText size={13} /> 摘要
+            <FileText size={13} /> {tt('摘要')}
           </button>
         </div>
         <span className="spacer" />
-        <button className="icon-btn" title="關閉" onClick={() => updateTerm(tab.id, { aiOpen: false })}>
+        <button className="icon-btn" title={tt('關閉')} onClick={() => updateTerm(tab.id, { aiOpen: false })}>
           <X size={14} />
         </button>
       </div>
 
       <div className="ai-meta">
         <label>
-          來源
+          {tt('來源')}
           <select value={source} onChange={(e) => setSource(e.target.value as Source)}>
-            <option value="claude">Claude Code 工作階段紀錄</option>
-            <option value="codex">Codex 工作階段紀錄</option>
-            <option value="pi">pi 工作階段紀錄</option>
-            <option value="screen">終端機畫面內容</option>
+            <option value="claude">{tt('Claude Code 工作階段紀錄')}</option>
+            <option value="codex">{tt('Codex 工作階段紀錄')}</option>
+            <option value="pi">{tt('pi 工作階段紀錄')}</option>
+            <option value="screen">{tt('終端機畫面內容')}</option>
           </select>
         </label>
-        <div className={`ai-engine ${status.ready ? '' : 'warn'}`} title="在「設定 → AI 翻譯與摘要」變更">
+        <div className={`ai-engine ${status.ready ? '' : 'warn'}`} title={tt('在「設定 → AI 翻譯與摘要」變更')}>
           <span>{status.warn ?? status.label}</span>
-          <button className="icon-btn" title="AI 設定" onClick={() => useStore.setState({ settingsOpen: true })}>
+          <button className="icon-btn" title={tt('AI 設定')} onClick={() => useStore.setState({ settingsOpen: true })}>
             <Gear size={13} />
           </button>
         </div>
@@ -282,20 +283,20 @@ export function AiPanel({
       {mode === 'translate' ? (
         <>
           <div className="ai-actions">
-            <label className={`check ${transcriptSource ? '' : 'disabled'}`} title={transcriptSource ? '' : '畫面內容無法自動分辨新回覆，請改用下方按鈕'}>
+            <label className={`check ${transcriptSource ? '' : 'disabled'}`} title={transcriptSource ? '' : tt('畫面內容無法自動分辨新回覆，請改用下方按鈕')}>
               <input type="checkbox" checked={auto} disabled={!transcriptSource || !connected} onChange={(e) => setAuto(e.target.checked)} />
-              自動翻譯新的回覆為繁體中文
+              {tt('自動翻譯新的回覆為繁體中文')}
               {auto && <span className="live-dot" />}
             </label>
             <div className="btn-row">
               <button className="btn btn-sm" onClick={() => void translateLatest()} disabled={!connected}>
-                {transcriptSource ? '翻譯最新回覆' : '翻譯畫面'}
+                {transcriptSource ? tt('翻譯最新回覆') : tt('翻譯畫面')}
               </button>
               <button className="btn btn-sm" onClick={translateSelection}>
-                翻譯選取文字
+                {tt('翻譯選取文字')}
               </button>
               <span className="spacer" />
-              <button className="icon-btn" title="清除" onClick={() => setItems([])} disabled={!items.length}>
+              <button className="icon-btn" title={tt('清除')} onClick={() => setItems([])} disabled={!items.length}>
                 <Trash2 size={13} />
               </button>
             </div>
@@ -304,22 +305,22 @@ export function AiPanel({
             {items.length === 0 && (
               <div className="ai-empty">
                 {transcriptSource
-                  ? '開啟「自動翻譯」後，代理每次回覆都會自動翻成繁體中文顯示在這裡。'
-                  : '選取終端機文字後按「翻譯選取文字」，或翻譯目前畫面。'}
+                  ? tt('開啟「自動翻譯」後，代理每次回覆都會自動翻成繁體中文顯示在這裡。')
+                  : tt('選取終端機文字後按「翻譯選取文字」，或翻譯目前畫面。')}
               </div>
             )}
             {items.map((it) => (
               <div key={it.id} className={`ai-card ${it.status}`}>
                 <div className="ai-card-head">
-                  <span>{it.kind === 'reply' ? '代理回覆' : it.kind === 'selection' ? '選取文字' : '畫面內容'}</span>
+                  <span>{it.kind === 'reply' ? tt('代理回覆') : it.kind === 'selection' ? tt('選取文字') : tt('畫面內容')}</span>
                   <span className="muted">{fmtTime(it.ts)}</span>
-                  {it.status === 'skipped' && <span className="chip">原文已是中文</span>}
-                  {(it.status === 'queued' || it.status === 'running') && <span className="chip ok">{it.status === 'queued' ? '排隊中' : '翻譯中…'}</span>}
+                  {it.status === 'skipped' && <span className="chip">{tt('原文已是中文')}</span>}
+                  {(it.status === 'queued' || it.status === 'running') && <span className="chip ok">{it.status === 'queued' ? tt('排隊中') : tt('翻譯中…')}</span>}
                   <span className="spacer" />
-                  <button className="icon-btn" title={it.showOriginal ? '隱藏原文' : '顯示原文'} onClick={() => patch(it.id, { showOriginal: !it.showOriginal })}>
+                  <button className="icon-btn" title={it.showOriginal ? tt('隱藏原文') : tt('顯示原文')} onClick={() => patch(it.id, { showOriginal: !it.showOriginal })}>
                     {it.showOriginal ? <EyeOff size={13} /> : <Eye size={13} />}
                   </button>
-                  <button className="icon-btn" title="複製譯文" disabled={!it.translated} onClick={() => copy(it.translated)}>
+                  <button className="icon-btn" title={tt('複製譯文')} disabled={!it.translated} onClick={() => copy(it.translated)}>
                     <Copy size={13} />
                   </button>
                 </div>
@@ -335,7 +336,7 @@ export function AiPanel({
                         void pump()
                       }}
                     >
-                      重試
+                      {tt('重試')}
                     </button>
                   </div>
                 ) : it.translated ? (
@@ -353,29 +354,29 @@ export function AiPanel({
             <div className="btn-row">
               {summary.status === 'running' ? (
                 <button className="btn btn-sm btn-danger" onClick={() => summaryJob.current?.cancel()}>
-                  <Square size={12} /> 停止
+                  <Square size={12} /> {tt('停止')}
                 </button>
               ) : (
                 <button className="btn btn-sm btn-primary" onClick={() => void summarize()} disabled={!connected && source !== 'screen'}>
-                  {summary.text ? <RefreshCw size={12} /> : <Sparkles size={12} />} {summary.text ? '重新產生摘要' : '產生 AI 摘要'}
+                  {summary.text ? <RefreshCw size={12} /> : <Sparkles size={12} />} {summary.text ? tt('重新產生摘要') : tt('產生 AI 摘要')}
                 </button>
               )}
               <span className="spacer" />
-              <button className="icon-btn" title="複製摘要" disabled={!summary.text} onClick={() => copy(summary.text)}>
+              <button className="icon-btn" title={tt('複製摘要')} disabled={!summary.text} onClick={() => copy(summary.text)}>
                 <Copy size={13} />
               </button>
             </div>
             <div className="muted small">
-              {transcriptSource ? `依據 ${TRANSCRIPT_AGENTS[source]} 的工作階段紀錄（最近約 40 萬字元），整理目標、進度與待辦。` : '依據終端機畫面與捲動歷史整理重點。'}
+              {transcriptSource ? tt('依據 {v} 的工作階段紀錄（最近約 40 萬字元），整理目標、進度與待辦。', { v: TRANSCRIPT_AGENTS[source] }) : tt('依據終端機畫面與捲動歷史整理重點。')}
             </div>
           </div>
           <div className="ai-list">
-            {summary.status === 'idle' && <div className="ai-empty">按「產生 AI 摘要」，快速掌握代理做了什麼、目前卡在哪裡、接下來要做什麼。</div>}
+            {summary.status === 'idle' && <div className="ai-empty">{tt('按「產生 AI 摘要」，快速掌握代理做了什麼、目前卡在哪裡、接下來要做什麼。')}</div>}
             {summary.status === 'error' && <div className="ai-error">{summary.error}</div>}
             {(summary.text || summary.status === 'running') && (
               <div className="ai-card summary">
-                {summary.basis && <div className="ai-card-head muted">依據：{summary.basis}</div>}
-                {summary.text ? <Markdown text={summary.text} /> : <div className="ai-wait">整理中…</div>}
+                {summary.basis && <div className="ai-card-head muted">{tt('依據：{basis}', { basis: summary.basis })}</div>}
+                {summary.text ? <Markdown text={summary.text} /> : <div className="ai-wait">{tt('整理中…')}</div>}
               </div>
             )}
           </div>

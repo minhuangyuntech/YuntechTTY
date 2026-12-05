@@ -2,17 +2,18 @@ import { useRef, useState } from 'react'
 import { ImagePlus, SendHorizontal } from 'lucide-react'
 import type { AgentDef } from '@shared/types'
 import { api, isMac, setDraft, toast, toastError, useStore, type TerminalTab } from '../store'
+import { t, tk } from '@shared/i18n'
 
 const KEYS: { label: string; seq: string; title: string }[] = [
-  { label: 'Esc', seq: '\x1b', title: '中斷／取消（Claude Code、Codex 的中止鍵）' },
-  { label: 'Ctrl+C', seq: '\x03', title: '送出 Ctrl+C' },
-  { label: 'Shift+Tab', seq: '\x1b[Z', title: '切換模式（Claude Code 的 plan / auto-accept）' },
+  { label: 'Esc', seq: '\x1b', title: tk('中斷／取消（Claude Code、Codex 的中止鍵）') },
+  { label: 'Ctrl+C', seq: '\x03', title: tk('送出 Ctrl+C') },
+  { label: 'Shift+Tab', seq: '\x1b[Z', title: tk('切換模式（Claude Code 的 plan / auto-accept）') },
   { label: 'Tab', seq: '\t', title: 'Tab' },
-  { label: '↑', seq: '\x1b[A', title: '上' },
-  { label: '↓', seq: '\x1b[B', title: '下' },
-  { label: 'Enter', seq: '\r', title: '送出 Enter' },
-  { label: 'y', seq: 'y', title: '輸入 y' },
-  { label: 'n', seq: 'n', title: '輸入 n' }
+  { label: '↑', seq: '\x1b[A', title: tk('上') },
+  { label: '↓', seq: '\x1b[B', title: tk('下') },
+  { label: 'Enter', seq: '\r', title: tk('送出 Enter') },
+  { label: 'y', seq: 'y', title: tk('輸入 y') },
+  { label: 'n', seq: 'n', title: tk('輸入 n') }
 ]
 
 const SLASH: Record<string, string[]> = {
@@ -69,9 +70,9 @@ export function Composer({
       const ext = (type.split('/')[1] || 'png').replace('jpeg', 'jpg')
       const p = await api.agents.uploadImage(tab.connId, new Uint8Array(await blob.arrayBuffer()), ext)
       insert(p + ' ')
-      toast('圖片已上傳到遠端，路徑已插入', 'success')
+      toast(t('圖片已上傳到遠端，路徑已插入'), 'success')
     } catch (e) {
-      toastError(e, '上傳圖片失敗')
+      toastError(e, t('上傳圖片失敗'))
     } finally {
       setUploading(false)
     }
@@ -96,7 +97,7 @@ export function Composer({
     e.preventDefault()
     for (const f of files) {
       if (f.type.startsWith('image/')) void uploadImage(f, f.type)
-      else toast('只能拖放圖片到輸入框；其他檔案請拖到「檔案」面板上傳', 'info')
+      else toast(t('只能拖放圖片到輸入框；其他檔案請拖到「檔案」面板上傳'), 'info')
     }
   }
 
@@ -107,26 +108,26 @@ export function Composer({
     <div className="composer">
       <div className="composer-keys">
         {KEYS.map((k) => (
-          <button key={k.label} className="key-btn" title={k.title} onClick={() => sendRaw(k.seq)}>
+          <button key={k.label} className="key-btn" title={t(k.title)} onClick={() => sendRaw(k.seq)}>
             {k.label}
           </button>
         ))}
         {slash && <span className="sep" />}
         {slash?.map((c) => (
-          <button key={c} className="key-btn slash" title={`插入 ${c}`} onClick={() => insert(c + ' ')}>
+          <button key={c} className="key-btn slash" title={t('插入 {c}', { c })} onClick={() => insert(c + ' ')}>
             {c}
           </button>
         ))}
         <span className="spacer" />
         <span className="hint">
-          {sendKey} 送出・Enter 換行・可貼上／拖放圖片
+          {t('{sendKey} 送出・Enter 換行・可貼上／拖放圖片', { sendKey })}
         </span>
       </div>
       <div className="composer-body">
         <textarea
           ref={ref}
           value={draft}
-          placeholder={agent ? `給 ${agent.name} 的指示…（支援中文輸入法與多行）` : '輸入要送到終端機的文字…'}
+          placeholder={agent ? t('給 {name} 的指示…（支援中文輸入法與多行）', { name: agent.name }) : t('輸入要送到終端機的文字…')}
           onChange={(e) => setDraft(tab.id, e.target.value)}
           onPaste={onPaste}
           onDrop={onDrop}
@@ -156,14 +157,14 @@ export function Composer({
         <div className="composer-actions">
           <button
             className="icon-btn"
-            title="上傳剪貼簿圖片並插入路徑"
+            title={t('上傳剪貼簿圖片並插入路徑')}
             disabled={uploading}
             onClick={async () => {
               try {
                 setUploading(true)
                 const p = await api.agents.pasteClipboardImage(tab.connId)
                 if (p) insert(p + ' ')
-                else toast('剪貼簿裡沒有圖片', 'info')
+                else toast(t('剪貼簿裡沒有圖片'), 'info')
               } catch (e) {
                 toastError(e)
               } finally {
@@ -173,8 +174,8 @@ export function Composer({
           >
             <ImagePlus size={16} />
           </button>
-          <button className="btn btn-primary send-btn" onClick={submit} title={`送出（${sendKey}）`}>
-            <SendHorizontal size={15} /> 送出
+          <button className="btn btn-primary send-btn" onClick={submit} title={t('送出（{sendKey}）', { sendKey })}>
+            <SendHorizontal size={15} /> {t('送出')}
           </button>
         </div>
       </div>

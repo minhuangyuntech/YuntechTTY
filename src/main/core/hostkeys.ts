@@ -1,4 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
+import { t } from '@shared/i18n'
 
 /** 從 SSH wire format 公鑰取出金鑰類型，例如 ssh-ed25519 */
 export function keyTypeOf(key: Buffer): string {
@@ -68,12 +69,12 @@ export function checkOpenSshKnownHosts(content: string, host: string, port: numb
     if (!hostMatches(hosts, name)) continue
     if (marker === '@cert-authority') continue
     if (marker === '@revoked') {
-      if (kb64 === keyB64) return { status: 'mismatch', oldFingerprint: '(已被撤銷的金鑰)' }
+      if (kb64 === keyB64) return { status: 'mismatch', oldFingerprint: t('(已被撤銷的金鑰)') }
       continue
     }
     if (kb64 === keyB64) return { status: 'match' }
     if (ktype === type) {
-      let fp = '(未知)'
+      let fp = t('(未知)')
       try {
         fp = fingerprintOf(Buffer.from(kb64, 'base64'))
       } catch {

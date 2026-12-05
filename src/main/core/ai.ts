@@ -1,5 +1,6 @@
 import type { AiModelInfo, AiProvider, AiTask } from '@shared/types'
 import { YtError } from './errors'
+import { AI_OUTPUT_LANG, getLang, t as tt, tIn, tk, type Lang } from '@shared/i18n'
 export { mostlyChinese } from '@shared/text'
 
 /** 精簡的 fetch 介面：Electron 主程序用 net.fetch（會套用系統 Proxy），測試時用 Node fetch */
@@ -40,8 +41,10 @@ const PROVIDER_LABEL: Record<AiProvider, string> = {
   anthropic: 'Anthropic',
   openrouter: 'OpenRouter',
   openai: 'API',
-  'remote-cli': '遠端代理'
+  'remote-cli': tk('遠端代理')
 }
+
+const providerLabel = (p: AiProvider): string => tt(PROVIDER_LABEL[p])
 
 function isLocal(url: string): boolean {
   return /\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(url)
@@ -115,8 +118,97 @@ const SYSTEMS: Record<AiTask, string> = {
   error: ERROR_SYSTEM
 }
 
-export function systemPrompt(task: AiTask): string {
-  return SYSTEMS[task]
+// 其他介面語言：說明用英文寫給模型，回覆語言與 Markdown 標題依介面語言（標題文字在 locales 中翻譯）
+const HEAD = {
+  goal: tk('目標'),
+  done: tk('已完成'),
+  state: tk('目前狀態'),
+  todo: tk('待辦與下一步'),
+  attention: tk('需要你注意或決定的事'),
+  none: tk('無'),
+  oneLine: tk('一句話說明'),
+  stepByStep: tk('逐段說明（每個參數、選項、管線或程式區塊各一條）'),
+  result: tk('執行結果與注意事項（若有刪除、覆寫、需要 root 等風險，請明確警告）'),
+  examples: tk('相關範例（1～3 個常見變化，放在程式碼區塊中）'),
+  purpose: tk('用途'),
+  options: tk('最常用的選項或函式（條列，選項名稱保持原文）'),
+  docExamples: tk('常見範例（放在程式碼區塊中，並附一句說明）'),
+  caveats: tk('注意事項'),
+  what: tk('發生什麼事'),
+  causes: tk('可能原因（依可能性排序）'),
+  fix: tk('建議解決步驟（附可直接執行的指令，每個指令放在獨立的程式碼區塊；需要 sudo 或有風險的指令要特別標註）'),
+  file: tk('檔名')
+}
+
+function localizedPrompt(task: AiTask, lang: Exclude<Lang, 'zh-TW'>): string {
+  const L = AI_OUTPUT_LANG[lang]
+  const h = (k: keyof typeof HEAD): string => '## ' + tIn(lang, HEAD[k])
+  switch (task) {
+    case 'translate':
+      return [
+        `You are a professional translator of software and technical text. Translate the user's text (usually replies from an AI coding agent or terminal output) into ${L}.`,
+        'Rules:',
+        '1. Output only the translation. Do not add a preamble, notes or phrases such as "Here is the translation".',
+        '2. Keep the original Markdown structure (headings, lists, tables, bold).',
+        '3. Leave code blocks, commands, file paths, function and variable names, original error messages and URLs unchanged.',
+        '4. Common technical terms (commit, branch, API, token…) may stay in English; for less common terms, add the original in parentheses the first time they appear.',
+        `5. Text that is already in ${L} only needs natural wording; do not translate it again.`
+      ].join('\n')
+    case 'summary':
+      return [
+        `You are an assistant to a senior software engineer. Write in ${L}. Summarize the following AI coding agent session log (or terminal output) so that someone who was not watching can understand the situation within one minute.`,
+        `Use the Markdown structure below with short bullet points in each section; write "${tIn(lang, HEAD.none)}" in a section that has nothing to report:`,
+        h('goal'),
+        h('done'),
+        h('state'),
+        h('todo'),
+        h('attention'),
+        'Keep file names, commands and error messages in their original form. Answer only from the log; do not guess or invent anything.'
+      ].join('\n')
+    case 'suggest':
+      return [
+        'You are an expert Linux and Python assistant. The user describes what they want to do and includes information about the remote host. Give the most suitable commands that can be used directly.',
+        'Output exactly one JSON object and nothing else (no extra text, no code fences), in this format:',
+        `{"commands":[{"title":"short title in ${L}","command":"the full command","kind":"shell or python","explanation":"in ${L}, explain each argument and pipeline step; Markdown bullets are fine","risk":"safe, caution or danger","sudo":true or false}],"notes":"extra notes in ${L}, or an empty string"}`,
+        'Rules:',
+        '1. Give 1 to 3 options with the most recommended first. Options must differ meaningfully (for example a different tool or approach), not just one changed flag.',
+        '2. For kind=shell the command must run directly in bash (pipes and && are fine). For kind=python the command is complete, directly runnable Python 3 code including imports.',
+        '3. Commands that delete or overwrite data, change system settings, need root or interrupt services must have risk caution or danger; explain the risk in the explanation and how to preview safely first (for example run once without -delete).',
+        `4. Mark parts the user must replace as <description in ${L}>, for example <${tIn(lang, HEAD.file)}>.`,
+        '5. Use tools that exist according to the environment information (package manager, python3 or python, conda or not). When unsure, prefer basic POSIX/GNU tools and the Python standard library.'
+      ].join('\n')
+    case 'explain':
+      return [
+        `You are a Linux and Python teaching assistant. Explain the command or code the user provides, in ${L}, using this Markdown structure:`,
+        h('oneLine'),
+        h('stepByStep'),
+        h('result'),
+        h('examples'),
+        'Keep commands and arguments in their original form.'
+      ].join('\n')
+    case 'doc':
+      return [
+        `Below is the documentation of a Linux command or Python module from the user's host (man page, --help or pydoc). Summarize the practical essentials in ${L}, using this Markdown structure:`,
+        h('purpose'),
+        h('options'),
+        h('docExamples'),
+        h('caveats'),
+        'Do not translate the whole document word for word. Answer only from the document.'
+      ].join('\n')
+    case 'error':
+      return [
+        `Below is the recent output of the user's terminal. In ${L}, find the error or problem, using this Markdown structure:`,
+        h('what'),
+        h('causes'),
+        h('fix'),
+        'If the output shows no obvious error, briefly describe the current state instead. Judge only from the output, and say so when you are unsure.'
+      ].join('\n')
+  }
+}
+
+/** AI 的系統提示詞；回覆語言跟著介面語言 */
+export function systemPrompt(task: AiTask, lang: Lang = getLang()): string {
+  return lang === 'zh-TW' ? SYSTEMS[task] : localizedPrompt(task, lang)
 }
 
 export const MAX_INPUT_CHARS: Record<AiTask, number> = {
@@ -142,8 +234,8 @@ export function clampInput(task: AiTask, text: string): string {
   const max = MAX_INPUT_CHARS[task]
   if (text.length <= max) return text
   return task === 'summary' || task === 'error'
-    ? '（前面內容過長已省略）\n…\n' + text.slice(text.length - max)
-    : text.slice(0, max) + '\n…\n（後續內容過長已省略）'
+    ? tt('（前面內容過長已省略）\n…\n') + text.slice(text.length - max)
+    : text.slice(0, max) + tt('\n…\n（後續內容過長已省略）')
 }
 
 async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event?: string; data: string }> {
@@ -183,10 +275,10 @@ function apiError(status: number, raw: string, provider: string): YtError {
   } catch {
     /* 非 JSON */
   }
-  if (status === 401 || status === 403) return new YtError('AI_AUTH', `${provider} 驗證失敗（${status}）：請確認 API Key 是否正確。${msg}`)
-  if (status === 404) return new YtError('AI_MODEL', `${provider} 找不到模型或端點（404）：請確認模型名稱與 Base URL。${msg}`)
-  if (status === 429) return new YtError('AI_RATE', `${provider} 請求過多或額度不足（429）：${msg}`)
-  return new YtError('AI_ERROR', `${provider} 回應錯誤（${status}）：${msg}`)
+  if (status === 401 || status === 403) return new YtError('AI_AUTH', tt('{provider} 驗證失敗（{status}）：請確認 API Key 是否正確。{msg}', { provider, status, msg }))
+  if (status === 404) return new YtError('AI_MODEL', tt('{provider} 找不到模型或端點（404）：請確認模型名稱與 Base URL。{msg}', { provider, msg }))
+  if (status === 429) return new YtError('AI_RATE', tt('{provider} 請求過多或額度不足（429）：{msg}', { provider, msg }))
+  return new YtError('AI_ERROR', tt('{provider} 回應錯誤（{status}）：{msg}', { provider, status, msg }))
 }
 
 function joinUrl(base: string, p: string): string {
@@ -195,7 +287,7 @@ function joinUrl(base: string, p: string): string {
 
 async function callAnthropic(cfg: AiCallConfig, system: string, user: string, maxTokens: number, o: AiCallOptions): Promise<string> {
   requireKey(cfg)
-  if (!cfg.model) throw new YtError('AI_MODEL', '請先在設定中選擇模型（可按「載入可用模型」）')
+  if (!cfg.model) throw new YtError('AI_MODEL', tt('請先在設定中選擇模型（可按「載入可用模型」）'))
   const res = await o.fetch(joinUrl(baseOf(cfg), '/v1/messages'), {
     method: 'POST',
     headers: {
@@ -224,7 +316,7 @@ async function callAnthropic(cfg: AiCallConfig, system: string, user: string, ma
     if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta' && j.delta.text) {
       out += j.delta.text
       o.onDelta?.(j.delta.text)
-    } else if (j.type === 'error') throw new YtError('AI_ERROR', `Anthropic：${j.error?.message ?? '未知錯誤'}`)
+    } else if (j.type === 'error') throw new YtError('AI_ERROR', `Anthropic：${j.error?.message ?? tt('未知錯誤')}`)
   }
   return out
 }
@@ -246,7 +338,7 @@ function baseOf(cfg: AiCallConfig): string {
         : cfg.baseUrl || DEFAULT_OPENAI_BASE
   // API Key 不能以明文 http 送到其他電腦（本機的 Ollama／LM Studio 除外）
   if (cfg.apiKey && /^http:\/\//i.test(base.trim()) && !isLocal(base))
-    throw new YtError('AI_INSECURE', 'Base URL 使用未加密的 http://，API Key 會以明文傳送；請改用 https://（本機服務除外）')
+    throw new YtError('AI_INSECURE', tt('Base URL 使用未加密的 http://，API Key 會以明文傳送；請改用 https://（本機服務除外）'))
   return base
 }
 
@@ -254,12 +346,12 @@ function requireKey(cfg: AiCallConfig): void {
   if (cfg.apiKey) return
   if (cfg.provider === 'openai' && isLocal(baseOf(cfg))) return
   const name = cfg.provider === 'anthropic' ? 'Anthropic ' : cfg.provider === 'openrouter' ? 'OpenRouter ' : ''
-  throw new YtError('AI_NOKEY', `尚未設定 ${name}API Key（設定 → AI 翻譯與摘要）`)
+  throw new YtError('AI_NOKEY', tt('尚未設定 {name}API Key（設定 → AI 翻譯與摘要）', { name }))
 }
 
 async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: AiCallOptions): Promise<string> {
   requireKey(cfg)
-  if (!cfg.model) throw new YtError('AI_MODEL', '請先在設定中選擇模型（可按「載入可用模型」）')
+  if (!cfg.model) throw new YtError('AI_MODEL', tt('請先在設定中選擇模型（可按「載入可用模型」）'))
   const res = await o.fetch(joinUrl(baseOf(cfg), '/chat/completions'), {
     method: 'POST',
     headers: openAiHeaders(cfg),
@@ -273,7 +365,7 @@ async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: Ai
     }),
     signal: o.signal
   })
-  if (!res.ok || !res.body) throw apiError(res.status, await res.text().catch(() => ''), PROVIDER_LABEL[cfg.provider])
+  if (!res.ok || !res.body) throw apiError(res.status, await res.text().catch(() => ''), providerLabel(cfg.provider))
   let out = ''
   for await (const ev of sseEvents(res.body)) {
     if (ev.data === '[DONE]') break
@@ -283,7 +375,7 @@ async function callOpenAi(cfg: AiCallConfig, system: string, user: string, o: Ai
     } catch {
       continue
     }
-    if (j.error) throw new YtError('AI_ERROR', j.error.message ?? '未知錯誤')
+    if (j.error) throw new YtError('AI_ERROR', j.error.message ?? tt('未知錯誤'))
     const t = j.choices?.[0]?.delta?.content
     if (t) {
       out += t
@@ -300,8 +392,8 @@ export async function runAiTask(cfg: AiCallConfig, task: AiTask, text: string, o
   const maxTokens = MAX_OUTPUT_TOKENS[task]
   if (cfg.provider === 'anthropic') return callAnthropic(cfg, system, input, maxTokens, o)
   if (cfg.provider === 'openai' || cfg.provider === 'openrouter') return callOpenAi(cfg, system, input, o)
-  if (!o.runRemote) throw new YtError('AI_ERROR', '遠端代理模式需要先連線')
-  const instruction = `${system}\n\n要處理的內容由標準輸入提供。`
+  if (!o.runRemote) throw new YtError('AI_ERROR', tt('遠端代理模式需要先連線'))
+  const instruction = tt('{system}\n\n要處理的內容由標準輸入提供。', { system })
   return o.runRemote(cfg.remoteCommand || 'claude -p', instruction, input, (s) => o.onDelta?.(s), o.signal)
 }
 
@@ -328,16 +420,16 @@ async function getJson(cfg: AiCallConfig, url: string, headers: Record<string, s
   try {
     res = await o.fetch(url, { method: 'GET', headers, signal: o.signal })
   } catch (e) {
-    if (o.signal?.aborted) throw new YtError('AI_TIMEOUT', `${PROVIDER_LABEL[cfg.provider]} 沒有回應（逾時）`)
+    if (o.signal?.aborted) throw new YtError('AI_TIMEOUT', tt('{v} 沒有回應（逾時）', { v: providerLabel(cfg.provider) }))
     const cause = (e as { cause?: { code?: string; message?: string } }).cause
-    throw new YtError('AI_NET', `無法連線到 ${new URL(url).host}：${cause?.code ?? cause?.message ?? (e as Error).message}`)
+    throw new YtError('AI_NET', tt('無法連線到 {host}：{v}', { host: new URL(url).host, v: cause?.code ?? cause?.message ?? (e as Error).message }))
   }
   const raw = await res.text().catch(() => '')
-  if (!res.ok) throw apiError(res.status, raw, PROVIDER_LABEL[cfg.provider])
+  if (!res.ok) throw apiError(res.status, raw, providerLabel(cfg.provider))
   try {
     return JSON.parse(raw)
   } catch {
-    throw new YtError('AI_ERROR', `${PROVIDER_LABEL[cfg.provider]} 回應的不是 JSON，請確認 Base URL 是否正確：${raw.slice(0, 120)}`)
+    throw new YtError('AI_ERROR', tt('{v} 回應的不是 JSON，請確認 Base URL 是否正確：{raw}', { v: providerLabel(cfg.provider), raw: raw.slice(0, 120) }))
   }
 }
 
@@ -410,9 +502,9 @@ function usd(n: number): string {
  * 其他服務以需要驗證的 /models 端點測試。不呼叫模型，不會產生費用。
  */
 export async function testConnection(cfg: AiCallConfig, o: { fetch: FetchLike; signal?: AbortSignal }): Promise<ConnectionReport> {
-  if (cfg.provider === 'remote-cli') throw new YtError('AI_ERROR', '遠端代理模式請使用「測試翻譯」')
+  if (cfg.provider === 'remote-cli') throw new YtError('AI_ERROR', tt('遠端代理模式請使用「測試翻譯」'))
   requireKey(cfg)
-  const parts: string[] = ['連線成功']
+  const parts: string[] = [tt('連線成功')]
   if (cfg.provider === 'openrouter') {
     const headers = openAiHeaders(cfg)
     delete headers['content-type']
@@ -420,18 +512,18 @@ export async function testConnection(cfg: AiCallConfig, o: { fetch: FetchLike; s
       data?: { label?: string; usage?: number; limit?: number | null; limit_remaining?: number | null; is_free_tier?: boolean }
     }
     const d = j.data ?? {}
-    if (d.label) parts.push(`金鑰 ${d.label}`)
-    if (typeof d.usage === 'number') parts.push(`已使用 ${usd(d.usage)}`)
-    if (typeof d.limit_remaining === 'number') parts.push(`剩餘額度 ${usd(d.limit_remaining)}`)
-    else if (d.limit === null) parts.push('金鑰無額度上限（依帳戶餘額）')
-    if (d.is_free_tier) parts.push('免費方案（僅能使用免費模型，且有每日次數限制）')
+    if (d.label) parts.push(tt('金鑰 {label}', { label: d.label }))
+    if (typeof d.usage === 'number') parts.push(tt('已使用 {usd}', { usd: usd(d.usage) }))
+    if (typeof d.limit_remaining === 'number') parts.push(tt('剩餘額度 {usd}', { usd: usd(d.limit_remaining) }))
+    else if (d.limit === null) parts.push(tt('金鑰無額度上限（依帳戶餘額）'))
+    if (d.is_free_tier) parts.push(tt('免費方案（僅能使用免費模型，且有每日次數限制）'))
   }
   const models = await listModels(cfg, o)
-  parts.splice(1, 0, `可用模型 ${models.length} 個`)
+  parts.splice(1, 0, tt('可用模型 {length} 個', { length: models.length }))
   let warning: string | undefined
   if (cfg.model && models.length && !models.some((m) => m.id === cfg.model))
-    warning = `目前設定的模型「${cfg.model}」不在清單中，請從下拉選單重新選擇。`
-  else if (!cfg.model) warning = '尚未選擇模型，請從下拉選單選擇。'
+    warning = tt('目前設定的模型「{model}」不在清單中，請從下拉選單重新選擇。', { model: cfg.model })
+  else if (!cfg.model) warning = tt('尚未選擇模型，請從下拉選單選擇。')
   return { message: parts.join('・'), models, warning }
 }
 

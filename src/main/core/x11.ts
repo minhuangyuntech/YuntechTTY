@@ -8,6 +8,7 @@ import * as path from 'node:path'
 import type { Duplex } from 'node:stream'
 import type { X11Settings } from '@shared/types'
 import { YtError } from './errors'
+import { t } from '@shared/i18n'
 
 /**
  * X11 轉送（與 OpenSSH -X／PuTTY 相同的作法）：
@@ -77,10 +78,10 @@ export function defaultDisplay(o: PlatformEnv = {}): string {
 export function parseDisplay(raw: string, platform: NodeJS.Platform = process.platform): XDisplay {
   const s = raw.trim()
   const m = /^(.*):(\d+)(?:\.(\d+))?$/.exec(s)
-  if (!m) throw new YtError('X11_DISPLAY', `無法解析 X 顯示「${raw}」，格式例如 localhost:0.0 或 :0`)
+  if (!m) throw new YtError('X11_DISPLAY', t('無法解析 X 顯示「{raw}」，格式例如 localhost:0.0 或 :0', { raw }))
   const number = Number(m[2])
   const screen = Number(m[3] ?? 0)
-  if (number > 1000) throw new YtError('X11_DISPLAY', `X 顯示編號不正確：${raw}`)
+  if (number > 1000) throw new YtError('X11_DISPLAY', t('X 顯示編號不正確：{raw}', { raw }))
   let host = m[1]
   if (host.startsWith('/')) {
     // macOS launchd 提供的 socket 路徑（整串含 :0 就是檔名；有些版本要去掉 .screen）
@@ -144,13 +145,13 @@ export async function connectDisplay(d: XDisplay, timeoutMs = 3000): Promise<net
   const code = last?.code ?? 'ERROR'
   const why =
     code === 'ECONNREFUSED' || code === 'ENOENT'
-      ? 'X 伺服器沒有在執行'
+      ? t('X 伺服器沒有在執行')
       : code === 'ETIMEDOUT'
-        ? '連線逾時'
+        ? t('連線逾時')
         : code === 'EACCES'
-          ? '沒有權限'
+          ? t('沒有權限')
           : (last?.message ?? code)
-  throw Object.assign(new YtError('X11_LOCAL', `無法連線到本機 X 伺服器 ${describeDisplay(d)}（${why}）`), { sysCode: code })
+  throw Object.assign(new YtError('X11_LOCAL', t('無法連線到本機 X 伺服器 {describeDisplay}（{why}）', { describeDisplay: describeDisplay(d), why })), { sysCode: code })
 }
 
 // ---------------------------------------------------------------------------
@@ -312,14 +313,14 @@ export interface XProbe {
 }
 
 function localHint(platform: NodeJS.Platform): string {
-  if (platform === 'win32') return '請先啟動 X 伺服器：VcXsrv（XLaunch）、Xming 或 X410。尚未安裝可執行 winget install marha.VcXsrv'
-  if (platform === 'darwin') return '請先開啟 XQuartz；尚未安裝可執行 brew install --cask xquartz'
-  return '請確認 DISPLAY 設定（桌面環境通常為 :0）'
+  if (platform === 'win32') return t('請先啟動 X 伺服器：VcXsrv（XLaunch）、Xming 或 X410。尚未安裝可執行 winget install marha.VcXsrv')
+  if (platform === 'darwin') return t('請先開啟 XQuartz；尚未安裝可執行 brew install --cask xquartz')
+  return t('請確認 DISPLAY 設定（桌面環境通常為 :0）')
 }
 
 function authHint(platform: NodeJS.Platform, xauth: string): string {
-  if (platform === 'win32') return '請在 XLaunch 勾選「Disable access control」，或在設定中指定 X 伺服器使用的 Xauthority 檔案'
-  return `請確認 Xauthority 檔案（目前讀取：${xauth}）`
+  if (platform === 'win32') return t('請在 XLaunch 勾選「Disable access control」，或在設定中指定 X 伺服器使用的 Xauthority 檔案')
+  return t('請確認 Xauthority 檔案（目前讀取：{xauth}）', { xauth })
 }
 
 /** 連到本機 X 伺服器做一次 X 協定握手，回報廠商與螢幕大小，或拒絕的原因 */
@@ -344,7 +345,7 @@ export async function probeXServer(cfg: Partial<X11Settings>, o: PlatformEnv & {
   try {
     const reply = await new Promise<Buffer>((resolve, reject) => {
       let buf = Buffer.alloc(0)
-      const timer = setTimeout(() => reject(new Error('X 伺服器沒有回應')), o.timeoutMs ?? 3000)
+      const timer = setTimeout(() => reject(new Error(t('X 伺服器沒有回應'))), o.timeoutMs ?? 3000)
       sock.on('data', (c: Buffer) => {
         buf = Buffer.concat([buf, c])
         if (buf.length >= 8 && buf.length >= 8 + buf.readUInt16LE(6) * 4) {
@@ -362,14 +363,14 @@ export async function probeXServer(cfg: Partial<X11Settings>, o: PlatformEnv & {
       sock.on('close', () => {
         clearTimeout(timer)
         if (buf.length >= 8) resolve(buf)
-        else reject(new Error('X 伺服器關閉了連線'))
+        else reject(new Error(t('X 伺服器關閉了連線')))
       })
       sock.write(buildSetup(true, 11, 0, auth))
     })
     if (reply[0] !== 1) {
       const len = reply[0] === 0 ? reply[1] : reply.readUInt16LE(6) * 4
-      const reason = reply.toString('latin1', 8, 8 + len).replace(/\0+$/, '').trim() || '（未說明原因）'
-      return { ok: false, display, target, message: `X 伺服器拒絕連線：${reason}。${authHint(platform, xauthFile)}`, usedCookie: !!auth }
+      const reason = reply.toString('latin1', 8, 8 + len).replace(/\0+$/, '').trim() || t('（未說明原因）')
+      return { ok: false, display, target, message: t('X 伺服器拒絕連線：{reason}。{authHint}', { reason, authHint: authHint(platform, xauthFile) }), usedCookie: !!auth }
     }
     const v = reply.readUInt16LE(24)
     const nScreens = reply[28]
@@ -381,10 +382,10 @@ export async function probeXServer(cfg: Partial<X11Settings>, o: PlatformEnv & {
       r.width = reply.readUInt16LE(scr + 20)
       r.height = reply.readUInt16LE(scr + 22)
     }
-    r.message = `已連線到 ${vendor || 'X 伺服器'}（${target}${r.width ? `，螢幕 ${r.width}×${r.height}` : ''}${auth ? '，使用 Xauthority 金鑰' : ''}）`
+    r.message = t('已連線到 {v}（{target}{v2}{v3}）', { v: vendor || t('X 伺服器'), target, v2: r.width ? t('，螢幕 {width}×{height}', { width: r.width, height: r.height }) : '', v3: auth ? t('，使用 Xauthority 金鑰') : '' })
     return r
   } catch (e) {
-    return { ok: false, display, target, message: `X 伺服器握手失敗：${(e as Error).message}`, usedCookie: !!auth }
+    return { ok: false, display, target, message: t('X 伺服器握手失敗：{message}', { message: (e as Error).message }), usedCookie: !!auth }
   } finally {
     sock.destroy()
   }
@@ -439,8 +440,8 @@ export async function startLocalXServer(
     /* 沒有在執行，往下啟動 */
   }
   const srv = findLocalXServer(o)
-  if (!srv) throw new YtError('X11_NOSERVER', `找不到可自動啟動的 X 伺服器。${localHint(platform)}`)
-  if (d.kind === 'tcp' && !isLoopback(d.host)) throw new YtError('X11_DISPLAY', `X 顯示 ${d.raw} 不在本機，無法自動啟動`)
+  if (!srv) throw new YtError('X11_NOSERVER', t('找不到可自動啟動的 X 伺服器。{localHint}', { localHint: localHint(platform) }))
+  if (d.kind === 'tcp' && !isLoopback(d.host)) throw new YtError('X11_DISPLAY', t('X 顯示 {raw} 不在本機，無法自動啟動', { raw: d.raw }))
   const child = (o.spawnFn ?? spawn)(srv.command, srv.args(d.number), { detached: true, stdio: 'ignore', windowsHide: false })
   child.on('error', () => undefined)
   child.unref()
@@ -454,7 +455,7 @@ export async function startLocalXServer(
       /* 繼續等 */
     }
   }
-  throw new YtError('X11_START', `已嘗試啟動 ${srv.name}，但無法連線到 ${describeDisplay(d)}`)
+  throw new YtError('X11_START', t('已嘗試啟動 {name}，但無法連線到 {describeDisplay}', { name: srv.name, describeDisplay: describeDisplay(d) }))
 }
 
 // ---------------------------------------------------------------------------
@@ -569,7 +570,7 @@ export class X11Forwarder extends EventEmitter {
       clearTimeout(timer)
       if (r.status === 'reject') {
         this.rejected++
-        this.setError('已拒絕一個 cookie 不符的 X11 連線（可能是遠端其他使用者嘗試使用你的畫面）')
+        this.setError(t('已拒絕一個 cookie 不符的 X11 連線（可能是遠端其他使用者嘗試使用你的畫面）'))
         return refuse(r.le, r.reason)
       }
       ch.pause()

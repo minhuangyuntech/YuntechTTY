@@ -3,6 +3,7 @@ import { AlertTriangle, Fingerprint, KeyRound, ShieldCheck } from 'lucide-react'
 import { formatMode } from '@shared/shell'
 import type { PromptRequest } from '@shared/types'
 import { respondPrompt, useStore, type DialogReq } from '../store'
+import { t } from '@shared/i18n'
 
 /** 主程序發出的請求：主機金鑰、密碼、2FA、確認 */
 export function PromptHost(): React.JSX.Element | null {
@@ -25,7 +26,7 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
           <div className="modal-head">
             <h3>
               {changed ? <AlertTriangle size={18} /> : <Fingerprint size={18} />}
-              {changed ? '警告：主機金鑰已變更！' : '第一次連線到這台主機'}
+              {changed ? t('警告：主機金鑰已變更！') : t('第一次連線到這台主機')}
             </h3>
           </div>
           <div className="modal-body">
@@ -34,8 +35,8 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
                 {req.host}:{req.port}
               </b>
               {changed
-                ? ` 的主機金鑰與先前記錄${req.source ? `（${req.source}）` : ''}不同。這可能是伺服器重灌，也可能是有人攔截連線（中間人攻擊）。請先向管理員確認新的指紋。`
-                : ' 尚未記錄在已知主機清單中。請確認下列指紋與伺服器管理員提供的一致。'}
+                ? t(' 的主機金鑰與先前記錄{v}不同。這可能是伺服器重灌，也可能是有人攔截連線（中間人攻擊）。請先向管理員確認新的指紋。', { v: req.source ? `（${req.source}）` : '' })
+                : t(' 尚未記錄在已知主機清單中。請確認下列指紋與伺服器管理員提供的一致。')}
             </p>
             <div className="fp">
               <div className="muted small">{req.keyType}</div>
@@ -43,7 +44,7 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
               {changed && req.oldFingerprint && (
                 <>
                   <div className="muted small" style={{ marginTop: 8 }}>
-                    先前記錄的指紋
+                    {t('先前記錄的指紋')}
                   </div>
                   <code className="old">{req.oldFingerprint}</code>
                 </>
@@ -52,13 +53,13 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
           </div>
           <div className="modal-foot">
             <button className="btn" autoFocus={changed} onClick={cancel}>
-              取消連線
+              {t('取消連線')}
             </button>
             <button className="btn" onClick={() => respondPrompt(req.id, 'once')}>
-              僅這次連線
+              {t('僅這次連線')}
             </button>
             <button className={`btn ${changed ? 'btn-danger' : 'btn-primary'}`} autoFocus={!changed} onClick={() => respondPrompt(req.id, 'save')}>
-              {changed ? '我已確認，更新並連線' : '信任並記住'}
+              {changed ? t('我已確認，更新並連線') : t('信任並記住')}
             </button>
           </div>
         </div>
@@ -82,16 +83,16 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
             <input type="password" autoFocus value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
             {req.allowRemember && (
               <label className="check">
-                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {req.rememberLabel ?? '記住'}
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> {req.rememberLabel ?? t('記住')}
               </label>
             )}
           </div>
           <div className="modal-foot">
             <button className="btn" onClick={cancel}>
-              取消
+              {t('取消')}
             </button>
             <button className="btn btn-primary" onClick={submit}>
-              確定
+              {t('確定')}
             </button>
           </div>
         </div>
@@ -126,10 +127,10 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
           </div>
           <div className="modal-foot">
             <button className="btn" onClick={cancel}>
-              取消
+              {t('取消')}
             </button>
             <button className="btn btn-primary" onClick={submit}>
-              確定
+              {t('確定')}
             </button>
           </div>
         </div>
@@ -146,10 +147,10 @@ function PromptModal({ req }: { req: PromptRequest }): React.JSX.Element {
         <div className="modal-body pre-wrap">{req.message}</div>
         <div className="modal-foot">
           <button className="btn" onClick={cancel}>
-            取消
+            {t('取消')}
           </button>
           <button className={`btn ${req.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus onClick={() => respondPrompt(req.id, true)}>
-            {req.okLabel ?? '確定'}
+            {req.okLabel ?? t('確定')}
           </button>
         </div>
       </div>
@@ -197,10 +198,10 @@ function InternalDialog({ d }: { d: DialogReq }): React.JSX.Element {
           </div>
           <div className="modal-foot">
             <button className="btn" onClick={() => d.resolve(null)}>
-              取消
+              {t('取消')}
             </button>
             <button className="btn btn-primary" onClick={ok}>
-              {d.okLabel ?? '確定'}
+              {d.okLabel ?? t('確定')}
             </button>
           </div>
         </div>
@@ -220,10 +221,10 @@ function InternalDialog({ d }: { d: DialogReq }): React.JSX.Element {
           <div className="modal-body pre-wrap">{d.message}</div>
           <div className="modal-foot">
             <button className="btn" onClick={() => d.resolve(false)}>
-              取消
+              {t('取消')}
             </button>
             <button className={`btn ${d.danger ? 'btn-danger' : 'btn-primary'}`} autoFocus onClick={() => d.resolve(true)}>
-              {d.okLabel ?? '確定'}
+              {d.okLabel ?? t('確定')}
             </button>
           </div>
         </div>
@@ -242,7 +243,7 @@ function InternalDialog({ d }: { d: DialogReq }): React.JSX.Element {
         <pre className="modal-body text-out">{d.text}</pre>
         <div className="modal-foot">
           <button className="btn btn-primary" autoFocus onClick={() => d.resolve(null)}>
-            關閉
+            {t('關閉')}
           </button>
         </div>
       </div>
@@ -255,8 +256,8 @@ function ChmodDialog({ d }: { d: Extract<DialogReq, { kind: 'chmod' }> }): React
   const [text, setText] = useState((d.mode & 0o7777).toString(8).padStart(3, '0'))
   const [recursive, setRecursive] = useState(false)
   const [owner, setOwner] = useState(d.owner ?? '')
-  const who = ['擁有者', '群組', '其他']
-  const what = ['讀', '寫', '執行']
+  const who = [t('擁有者'), t('群組'), t('其他')]
+  const what = [t('讀'), t('寫'), t('執行')]
   const toggle = (bit: number): void => {
     const m = mode ^ bit
     setMode(m)
@@ -266,7 +267,7 @@ function ChmodDialog({ d }: { d: Extract<DialogReq, { kind: 'chmod' }> }): React
     <div className="modal-backdrop">
       <div className="modal small-modal" onKeyDown={(e) => e.key === 'Escape' && d.resolve(null)}>
         <div className="modal-head">
-          <h3>權限與擁有者</h3>
+          <h3>{t('權限與擁有者')}</h3>
         </div>
         <div className="modal-body form">
           <div className="muted small">{d.path}</div>
@@ -297,7 +298,7 @@ function ChmodDialog({ d }: { d: Extract<DialogReq, { kind: 'chmod' }> }): React
           </table>
           <div className="row2">
             <label className="grow">
-              八進位
+              {t('八進位')}
               <input
                 value={text}
                 onChange={(e) => {
@@ -308,26 +309,26 @@ function ChmodDialog({ d }: { d: Extract<DialogReq, { kind: 'chmod' }> }): React
               />
             </label>
             <label className="grow">
-              顯示
+              {t('顯示')}
               <input readOnly value={formatMode(mode, d.isDir ? 'dir' : 'file')} />
             </label>
           </div>
           <label>
-            擁有者（user 或 user:group，變更需 sudo）
+            {t('擁有者（user 或 user:group，變更需 sudo）')}
             <input value={owner} onChange={(e) => setOwner(e.target.value)} spellCheck={false} />
           </label>
           {d.isDir && (
             <label className="check">
-              <input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> 套用到資料夾內所有檔案（-R）
+              <input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} /> {t('套用到資料夾內所有檔案（-R）')}
             </label>
           )}
         </div>
         <div className="modal-foot">
           <button className="btn" onClick={() => d.resolve(null)}>
-            取消
+            {t('取消')}
           </button>
           <button className="btn btn-primary" onClick={() => d.resolve({ mode, recursive, owner: owner.trim() || undefined })}>
-            套用
+            {t('套用')}
           </button>
         </div>
       </div>

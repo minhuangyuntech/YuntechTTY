@@ -96,12 +96,24 @@ function makeCore(profiles: Record<string, Partial<ResolvedProfile>>, ui: FakeUi
   return { core, events, known }
 }
 
-async function waitFor(fn: () => boolean, ms = 8000): Promise<void> {
+// CI 機器較慢（登入 shell、tmux、sudo 都比本機久），等待時間放寬為 3 倍
+const SLOW = process.env.CI ? 3 : 1
+
+/**
+ * 等到條件成立。逾時時把 `context()` 的內容放進錯誤訊息，
+ * CI 上只看得到失敗註記時，也能知道終端機當時顯示什麼。
+ */
+async function waitFor(fn: () => boolean, ms = 8000, context?: () => string): Promise<void> {
   const t0 = Date.now()
   while (!fn()) {
-    if (Date.now() - t0 > ms) throw new Error('waitFor timeout')
+    if (Date.now() - t0 > ms * SLOW) throw new Error('waitFor timeout' + (context ? `; ${context()}` : ''))
     await new Promise((r) => setTimeout(r, 50))
   }
+}
+
+/** 終端機輸出的最後一段（JSON 字串，控制字元看得見） */
+function tailOf(data: Map<string, string>, id: string, n = 500): string {
+  return `${id} 最後輸出：${JSON.stringify((data.get(id) ?? '').slice(-n))}`
 }
 
 describe('prompt detection', () => {
@@ -238,10 +250,15 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
 
   it('auto-fills sudo -i root shell', async () => {
     await core.openTerminal('c1', 't2', { cols: 80, rows: 24, initialCommand: 'sudo -k; sudo -i', autoSudo: true })
-    await new Promise((r) => setTimeout(r, 1500))
-    core.termWrite('t2', 'echo ROOT_$(id -u)\r')
-    await waitFor(() => /ROOT_0/.test(events.data.get('t2') ?? ''))
-    core.termClose('t2')
+    try {
+      // 等密碼自動填入、root shell 顯示 # 提示字元後才輸入，
+      // 否則在較慢的機器上，指令會被 sudo 當成密碼讀走
+      await waitFor(() => /#\s*$/.test(events.data.get('t2') ?? ''), 8000, () => tailOf(events.data, 't2'))
+      core.termWrite('t2', 'echo ROOT_$(id -u)\r')
+      await waitFor(() => /ROOT_0/.test(events.data.get('t2') ?? ''), 8000, () => tailOf(events.data, 't2'))
+    } finally {
+      core.termClose('t2')
+    }
   })
 
   it('sudoExec with cached password; wrong password re-prompts', async () => {
@@ -262,7 +279,9 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
     const code = await core.sudoRun('c1', 'r1', 'echo out; echo err >&2; exit 3')
     expect(code).toBe(3)
     expect(events.sudo).toContain('stdout:out\n')
-    expect(events.sudo.some((s) => s.startsWith('stderr:err'))).toBe(true)
+    // stderr 可能分成多段，也可能前面多了系統訊息，所以合併後再比對
+    const stderr = events.sudo.filter((s) => s.startsWith('stderr:')).map((s) => s.slice(7)).join('')
+    expect(stderr, JSON.stringify(events.sudo)).toMatch(/(^|\n)err\n/)
   })
 
   it('lists directories, reads/writes text, Big5 fallback', async () => {
@@ -338,7 +357,17 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
       { id: 'pi', command: 'pi' }
     ])
     expect(env.agents.claude).toBe('/home/ytuser/.local/bin/claude')
-    expect(env.agents.codex).toBe('/home/ytuser/fakenvm/bin/codex')
+    let diag = ''
+    if (env.agents.codex !== '/home/ytuser/fakenvm/bin/codex') {
+      // 失敗時附上家目錄的設定檔與互動登入 shell 的 PATH、耗時，方便判斷 CI 環境哪裡不同
+      const d = await core.exec(
+        'c1',
+        `ls -a ~ | tr '\\n' ' '; echo; s=$(date +%s%N); timeout 30 bash -lic 'echo "PATH=$PATH"' </dev/null 2>&1 | tail -3; echo "耗時 $(( ($(date +%s%N) - s) / 1000000 )) ms"`,
+        40000
+      )
+      diag = d.stdout + d.stderr
+    }
+    expect(env.agents.codex, diag).toBe('/home/ytuser/fakenvm/bin/codex')
     expect(env.agents.pi).toBeNull()
     expect(env.tmux).toMatch(/tmux$/)
     await core.exec('c1', 'tmux new-session -d -s yt-test-sess')
@@ -351,11 +380,14 @@ describe.skipIf(!RUN)('SSH core (needs test sshd)', () => {
   it('launches agent inside tmux via buildAgentCommand', async () => {
     const cmd = buildAgentCommand({ command: 'claude', args: '--hello', cwd: '/home/ytuser/proj/demo', tmuxSession: 'yt-claude-demo' })
     await core.openTerminal('c1', 't3', { cols: 100, rows: 30, initialCommand: cmd })
-    await waitFor(() => /fake claude --hello/.test(events.data.get('t3') ?? ''), 10000)
-    const s = await core.tmuxList('c1')
-    expect(s.map((x) => x.name)).toContain('yt-claude-demo')
-    core.termClose('t3')
-    await core.tmuxKill('c1', 'yt-claude-demo')
+    try {
+      await waitFor(() => /fake claude --hello/.test(events.data.get('t3') ?? ''), 10000, () => tailOf(events.data, 't3'))
+      const s = await core.tmuxList('c1')
+      expect(s.map((x) => x.name)).toContain('yt-claude-demo')
+    } finally {
+      core.termClose('t3')
+      await core.tmuxKill('c1', 'yt-claude-demo')
+    }
   })
 
   it('local port forward reaches remote http server', async () => {

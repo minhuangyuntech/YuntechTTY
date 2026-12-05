@@ -74,6 +74,12 @@ module.exports = {
   mac: {
     target: [{ target: 'dmg', arch: ['x64', 'arm64'] }],
     category: 'public.app-category.developer-tools',
+    // 沒有 Apple 開發者憑證時改用 ad-hoc 簽章：Electron Fuses 會改動執行檔，
+    // 不重新簽章的話，Apple 晶片的 Mac 會直接拒絕執行（顯示「已損毀」）。
+    // 有憑證時（設定 CSC_LINK 或 CSC_NAME）交給 electron-builder 自動尋找。
+    identity: process.env.CSC_LINK || process.env.CSC_NAME ? undefined : '-',
+    // ad-hoc 簽章搭配 hardened runtime 會因程式庫驗證而無法啟動；未公證時也用不到
+    hardenedRuntime: !!(process.env.CSC_LINK || process.env.CSC_NAME),
     artifactName: '${productName}-${version}-${arch}.${ext}'
   },
   linux: {

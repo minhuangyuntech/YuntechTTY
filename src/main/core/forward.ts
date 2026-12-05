@@ -2,6 +2,7 @@ import * as net from 'node:net'
 import type { ActiveForward, PortForwardSpec } from '@shared/types'
 import type { SshConnection } from './connection'
 import { toYtError } from './errors'
+import { t } from '@shared/i18n'
 
 /** 本機連接埠轉送（等同 ssh -L 127.0.0.1:local:remoteHost:remotePort） */
 export class LocalForward {
@@ -43,9 +44,9 @@ export class LocalForward {
       })
       server.once('error', (e) => {
         this.status = 'error'
-        this.error = toYtError(e, `無法監聽本機 ${this.spec.localPort}`).message.replace(/^\[\w+\]\s*/, '')
+        this.error = toYtError(e, t('無法監聽本機 {localPort}', { localPort: this.spec.localPort })).message.replace(/^\[\w+\]\s*/, '')
         this.onChange()
-        reject(toYtError(e, `無法監聽本機 ${this.spec.localPort}`))
+        reject(toYtError(e, t('無法監聽本機 {localPort}', { localPort: this.spec.localPort })))
       })
       server.listen(this.spec.localPort, '127.0.0.1', () => {
         this.server = server

@@ -4,6 +4,7 @@ import type { CommandDoc } from '@shared/types'
 import type { SshConnection } from './connection'
 import { YtError } from './errors'
 import { interactivePath } from './remote-env'
+import { t } from '@shared/i18n'
 
 const MAX_DOC = 400_000
 
@@ -19,7 +20,7 @@ async function withPath(conn: SshConnection): Promise<string> {
 export async function commandHelp(conn: SshConnection, query: string, lang: CmdLang): Promise<CommandDoc> {
   const q = query.trim()
   if (!validDocQuery(q, lang))
-    throw new YtError('INVALID', lang === 'python' ? '請輸入模組或函式名稱，例如 json、os.path、subprocess.run' : '請輸入指令名稱，例如 tar、find、git log')
+    throw new YtError('INVALID', lang === 'python' ? t('請輸入模組或函式名稱，例如 json、os.path、subprocess.run') : t('請輸入指令名稱，例如 tar、find、git log'))
   const env = await withPath(conn)
   if (lang === 'python') {
     const r = await conn.exec(
@@ -27,8 +28,8 @@ export async function commandHelp(conn: SshConnection, query: string, lang: CmdL
       { timeoutMs: 30000, maxBytes: MAX_DOC + 1024 }
     )
     const text = cleanDocText(r.stdout.toString('utf8'))
-    if (text.startsWith('__YT_NOPY__')) throw new YtError('ENOENT', '遠端找不到 python3')
-    if (/^No Python documentation found/m.test(text)) throw new YtError('ENOENT', `找不到「${q}」的 Python 文件，請確認名稱（例如 os.path、json.dumps）`)
+    if (text.startsWith('__YT_NOPY__')) throw new YtError('ENOENT', t('遠端找不到 python3'))
+    if (/^No Python documentation found/m.test(text)) throw new YtError('ENOENT', t('找不到「{q}」的 Python 文件，請確認名稱（例如 os.path、json.dumps）', { q }))
     return { query: q, source: 'pydoc', text: text.trim() }
   }
   const [name, sub] = q.split(' ')
@@ -51,7 +52,7 @@ export async function commandHelp(conn: SshConnection, query: string, lang: CmdL
   const r = await conn.exec(`sh -c ${shq(script)}`, { timeoutMs: 30000, maxBytes: MAX_DOC + 1024 })
   const out = r.stdout.toString('utf8')
   const m = /^__YT_SRC__(\w+)\n/.exec(out)
-  if (!m) throw new YtError('ENOENT', `遠端找不到「${q}」的說明文件（沒有 man page，也不支援 --help）`)
+  if (!m) throw new YtError('ENOENT', t('遠端找不到「{q}」的說明文件（沒有 man page，也不支援 --help）', { q }))
   return { query: q, source: m[1] as CommandDoc['source'], text: cleanDocText(out.slice(m[0].length)).trim() }
 }
 

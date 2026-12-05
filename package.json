@@ -34,6 +34,8 @@
     "ssh2": "^1.17.0"
   },
   "devDependencies": {
+    "@babel/parser": "^7.29.17",
+    "@babel/traverse": "^7.29.17",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

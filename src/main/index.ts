@@ -6,6 +6,7 @@ import { registerIpc } from './ipc'
 import { PromptBroker } from './prompts'
 import { readOpenSshKnownHosts } from './sshconfig'
 import { Store } from './store'
+import { onLangChange, resolveLang, setLang, t as tt } from '@shared/i18n'
 
 // 測試或攜帶版可用 YT_USER_DATA 指定資料夾
 if (process.env.YT_USER_DATA) app.setPath('userData', process.env.YT_USER_DATA)
@@ -43,42 +44,42 @@ function buildMenu(): void {
   const template: MenuItemConstructorOptions[] = [
     { role: 'appMenu' },
     {
-      label: '檔案',
+      label: tt('檔案'),
       submenu: [
-        { label: '新增連線…', accelerator: 'Cmd+Shift+N', click: () => send('menu', 'new-profile') },
-        { label: '開啟本機檔案…', accelerator: 'Cmd+Shift+O', click: () => send('menu', 'open-local') },
+        { label: tt('新增連線…'), accelerator: 'Cmd+Shift+N', click: () => send('menu', 'new-profile') },
+        { label: tt('開啟本機檔案…'), accelerator: 'Cmd+Shift+O', click: () => send('menu', 'open-local') },
         { type: 'separator' },
-        { label: '設定…', accelerator: 'Cmd+,', click: () => send('menu', 'settings') },
+        { label: tt('設定…'), accelerator: 'Cmd+,', click: () => send('menu', 'settings') },
         { type: 'separator' },
-        { role: 'close', label: '關閉視窗' }
+        { role: 'close', label: tt('關閉視窗') }
       ]
     },
     {
-      label: '編輯',
+      label: tt('編輯'),
       submenu: [
-        { role: 'undo', label: '復原' },
-        { role: 'redo', label: '重做' },
+        { role: 'undo', label: tt('復原') },
+        { role: 'redo', label: tt('重做') },
         { type: 'separator' },
-        { role: 'cut', label: '剪下' },
-        { role: 'copy', label: '複製' },
-        { role: 'paste', label: '貼上' },
-        { role: 'selectAll', label: '全選' }
+        { role: 'cut', label: tt('剪下') },
+        { role: 'copy', label: tt('複製') },
+        { role: 'paste', label: tt('貼上') },
+        { role: 'selectAll', label: tt('全選') }
       ]
     },
     {
-      label: '檢視',
+      label: tt('檢視'),
       submenu: [
-        { label: '指令助手', accelerator: 'Cmd+5', click: () => send('menu', 'panel:commands') },
+        { label: tt('指令助手'), accelerator: 'Cmd+5', click: () => send('menu', 'panel:commands') },
         { type: 'separator' },
-        { role: 'resetZoom', label: '介面縮放還原' },
-        { role: 'zoomIn', label: '放大介面' },
-        { role: 'zoomOut', label: '縮小介面' },
+        { role: 'resetZoom', label: tt('介面縮放還原') },
+        { role: 'zoomIn', label: tt('放大介面') },
+        { role: 'zoomOut', label: tt('縮小介面') },
         { type: 'separator' },
-        { role: 'togglefullscreen', label: '全螢幕' },
-        { role: 'toggleDevTools', label: '開發人員工具' }
+        { role: 'togglefullscreen', label: tt('全螢幕') },
+        { role: 'toggleDevTools', label: tt('開發人員工具') }
       ]
     },
-    { role: 'windowMenu', label: '視窗' }
+    { role: 'windowMenu', label: tt('視窗') }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
@@ -116,16 +117,16 @@ function createWindow(core: Core, prompts: PromptBroker): void {
     const active = core.listConnections().filter((c) => c.status === 'connected').length
     if ((active > 0 || dirtyCount > 0) && !process.env.YT_NO_CONFIRM_QUIT) {
       const parts: string[] = []
-      if (dirtyCount > 0) parts.push(`${dirtyCount} 個檔案尚未儲存`)
-      if (active > 0) parts.push(`仍有 ${active} 條 SSH 連線`)
+      if (dirtyCount > 0) parts.push(tt('{dirtyCount} 個檔案尚未儲存', { dirtyCount }))
+      if (active > 0) parts.push(tt('仍有 {active} 條 SSH 連線', { active }))
       const r = dialog.showMessageBoxSync(win!, {
         type: dirtyCount > 0 ? 'warning' : 'question',
-        buttons: ['結束', '取消'],
+        buttons: [tt('結束'), tt('取消')],
         defaultId: 1,
         cancelId: 1,
         title: 'YuntechTTY',
-        message: `${parts.join('，')}，確定要結束嗎？`,
-        detail: '在 tmux 中執行的 AI 代理會繼續在遠端執行，下次可重新接回。'
+        message: tt('{parts}，確定要結束嗎？', { parts: parts.join(tt('，')) }),
+        detail: tt('在 tmux 中執行的 AI 代理會繼續在遠端執行，下次可重新接回。')
       })
       if (r !== 0) e.preventDefault()
     }
@@ -152,6 +153,9 @@ if (!app.requestSingleInstanceLock() && !process.env.YT_ALLOW_MULTI) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)))
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission))
     const store = new Store(app.getPath('userData'))
+    // 介面語言：設定為「跟隨系統」時依作業系統語言
+    setLang(resolveLang(store.settings.lang, [app.getLocale()]))
+    onLangChange(() => buildMenu())
     const prompts = new PromptBroker(getWin)
     const core = new Core(
       {

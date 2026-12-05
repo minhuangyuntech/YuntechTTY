@@ -181,6 +181,15 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   - 失敗時再讀 `command -v xauth` 與 sshd_config 中的 X11 設定
   - 端對端測試：依序嘗試 xdpyinfo、xset、python tkinter
 
+## 介面語言（i18n）
+
+- **原文即鍵**：原始碼中的繁體中文就是翻譯的鍵。`shared/i18n.ts` 的 `t('已連線到 {host}', { host })` 依目前語言查 `shared/locales/{zh-CN,ja,en}.ts`，找不到時顯示原文；參數一律用 `{名稱}`。
+- **模組層常數**（選單、代理定義、速查表、風險規則）載入時語言還沒決定，所以用 `tk()` 只做標記，顯示時再 `t()`，切換語言才會跟著變。
+- **語言設定**：`Settings.lang` 為 `auto`／`zh-TW`／`zh-CN`／`ja`／`en`。`resolveLang()` 在 `auto` 時依 `app.getLocale()` 與 `navigator.languages` 挑選（zh-CN／SG／Hans → 簡體，其他 zh → 繁體，都不符合時英文）。
+- **兩個程序各自套用**：主程序在啟動與 `settings:set` 時 `setLang()`，錯誤訊息、對話框與 macOS 選單（`onLangChange` 重建）跟著換；介面在 `applyLang()` 設定語言與 `<html lang>`（讓中日文字形與字型正確），`App` 訂閱 `settings.lang` 讓整個介面重新繪製，開著的分頁不受影響。
+- **AI 回覆語言**：`core/ai.ts` 的 `systemPrompt(task, lang)` 在繁體中文時沿用原本的提示詞；其他語言改用英文說明並要求以該語言回覆，Markdown 標題用 `tIn(lang, …)` 翻譯。
+- **檢查**：`scripts/i18n.mjs` 以 Babel 掃描所有 `t()`／`tk()`／`tIn()` 的原文，列出各語言缺少的翻譯與參數不符的項目；`tests/i18n.test.ts` 會執行它。簡體中文由 OpenCC（tw2sp）轉換後套用大陸用語（檔案→文件、連線→连接、設定→设置、終端機→终端、指令→命令…）。
+
 ## 安全性重點
 
 - 介面程序開啟 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`；正式版加上 CSP；`will-navigate` 一律阻擋；外部連結只允許 http(s)，並以系統瀏覽器開啟。
@@ -204,9 +213,16 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
   2. 缺少相依套件，或 `package-lock.json` 比上次安裝新（例如 git pull 帶來更新）時，執行 `npm install --no-save`：照 lockfile 安裝但不改寫它，避免不同版本的 npm 留下本機修改、讓下次 git pull 失敗。Electron 執行檔不見時補下載。
   3. 原始碼比建置結果新時才重新建置。
   4. 以 detached 方式啟動程式，命令視窗關閉也不影響。
+- **macOS 簽章**：沒有 Apple 憑證時 `mac.identity` 設為 `'-'`（ad-hoc 簽章）並關閉 hardened runtime。Electron Fuses 會改動 Electron 執行檔，若不重新簽章，Apple 晶片的 Mac 會以「已損毀」拒絕執行；hardened runtime 搭配 ad-hoc 簽章則會因程式庫驗證而無法啟動。設定 `CSC_LINK`／`CSC_NAME` 時改用正式憑證並開啟 hardened runtime。未經公證，使用者第一次開啟需在「隱私權與安全性」按「強制打開」。
+- **在 Linux 打包 Windows 版**：需要 wine（含 32 位元），因為 NSIS 解除安裝程式要實際執行一次安裝程式才能產生。dmg 只能在 macOS 上製作。
+- **GitHub Actions**（`.github/workflows/build.yml`）：
+  - `check`：型別檢查、單元測試（未設 `YT_TEST_SSH`，需要 sshd 的項目略過）、建置。
+  - `package`：只等 `check`，在 Windows、macOS、Linux 上打包並上傳 Artifacts。
+  - `integration`：建立測試 sshd，跑整合測試與 E2E；失敗時印出測試帳號的 shell 設定檔、登入 shell 耗時與 sudo 設定。與打包分開，避免 CI 環境差異擋下安裝檔。
 
 ## 測試
 
+- `tests/i18n.test.ts`：語言選擇（跟隨系統的對應規則）、`t()` 切換與參數代入、三種語言的翻譯齊全度、AI 提示詞的回覆語言、風險說明跟著語言。
 - `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
 - `tests/security.test.ts`：惡意檔名與 SFTP 目錄清單的路徑穿越、貼上控制字元與 AI 建議指令清理、機密遮蔽、http 金鑰拒絕、sudo 歷史過濾、IPC 來源判斷。
 - `tests/x11.test.ts`：
@@ -244,4 +260,3 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - 遠端轉送（-R）、SOCKS 動態轉送；X11 的「不受信任」模式（X SECURITY 擴充）
 - 同一主機自動開第二條連線，突破 MaxSessions 限制
 - 代理工作階段清單（顯示目前模型、token 用量等，需各代理提供 API）
-- 英文介面（i18n）

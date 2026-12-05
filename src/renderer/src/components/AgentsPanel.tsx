@@ -17,6 +17,7 @@ import {
 } from '../store'
 import { ConnPicker } from './ConnPicker'
 import { useContextMenu } from './ContextMenu'
+import { t } from '@shared/i18n'
 
 export function AgentsPanel(): React.JSX.Element {
   const connId = useStore((s) => s.focusConnId)
@@ -47,7 +48,7 @@ export function AgentsPanel(): React.JSX.Element {
       setEnv(e)
       setSessions(s)
     } catch (e) {
-      toastError(e, '偵測失敗')
+      toastError(e, t('偵測失敗'))
     } finally {
       setDetecting(false)
     }
@@ -76,37 +77,37 @@ export function AgentsPanel(): React.JSX.Element {
     if (!connId) return
     if (act.forwardPort) {
       try {
-        await api.fwd.add(connId, { id: `agent-${act.forwardPort}`, localPort: act.forwardPort, remoteHost: '127.0.0.1', remotePort: act.forwardPort, label: `${a.name} 登入` })
-        toast(`已建立本機 ${act.forwardPort} → 遠端 localhost:${act.forwardPort} 轉送`, 'success')
+        await api.fwd.add(connId, { id: `agent-${act.forwardPort}`, localPort: act.forwardPort, remoteHost: '127.0.0.1', remotePort: act.forwardPort, label: t('{name} 登入', { name: a.name }) })
+        toast(t('已建立本機 {forwardPort} → 遠端 localhost:{forwardPort2} 轉送', { forwardPort: act.forwardPort, forwardPort2: act.forwardPort }), 'success')
       } catch (e) {
-        toastError(e, '建立轉送失敗')
+        toastError(e, t('建立轉送失敗'))
         return
       }
     }
-    if (act.hint) toast(act.hint, 'info')
-    runInNewTerminal(connId, act.command, `${kind === 'install' ? '安裝' : '登入'} ${a.name}`)
-    if (kind === 'install') setTimeout(() => toast('安裝完成後請按「重新偵測」', 'info'), 1500)
+    if (act.hint) toast(t(act.hint), 'info')
+    runInNewTerminal(connId, act.command, `${kind === 'install' ? t('安裝') : t('登入')} ${a.name}`)
+    if (kind === 'install') setTimeout(() => toast(t('安裝完成後請按「重新偵測」'), 'info'), 1500)
   }
 
   const actionMenu = (e: React.MouseEvent, a: AgentDef, kind: 'install' | 'login'): void => {
     const acts = (kind === 'install' ? a.install : a.login) ?? []
     open(
       e,
-      acts.map((act) => ({ label: act.label, hint: act.command.length > 34 ? act.command.slice(0, 32) + '…' : act.command, onClick: () => void runAction(a, act, kind) }))
+      acts.map((act) => ({ label: t(act.label), hint: act.command.length > 34 ? act.command.slice(0, 32) + '…' : act.command, onClick: () => void runAction(a, act, kind) }))
     )
   }
 
   const addCustom = async (): Promise<void> => {
-    const name = await dialogs.input({ title: '新增自訂 AI 代理', label: '顯示名稱', placeholder: '例：OpenCode、Aider' })
+    const name = await dialogs.input({ title: t('新增自訂 AI 代理'), label: t('顯示名稱'), placeholder: t('例：OpenCode、Aider') })
     if (!name) return
-    const command = await dialogs.input({ title: '新增自訂 AI 代理', label: '啟動指令（遠端 shell 中輸入的指令）', placeholder: '例：opencode' })
+    const command = await dialogs.input({ title: t('新增自訂 AI 代理'), label: t('啟動指令（遠端 shell 中輸入的指令）'), placeholder: t('例：opencode') })
     if (!command) return
     const def: AgentDef = { id: 'custom-' + uid().slice(0, 8), name, command }
     await saveSettings({ customAgents: [...settings.customAgents, def] })
   }
 
   const removeCustom = async (a: AgentDef): Promise<void> => {
-    if (!(await dialogs.confirm({ title: '移除自訂代理', message: `移除「${a.name}」？`, okLabel: '移除', danger: true }))) return
+    if (!(await dialogs.confirm({ title: t('移除自訂代理'), message: t('移除「{name}」？', { name: a.name }), okLabel: t('移除'), danger: true }))) return
     await saveSettings({ customAgents: settings.customAgents.filter((x) => x.id !== a.id) })
   }
 
@@ -120,7 +121,7 @@ export function AgentsPanel(): React.JSX.Element {
 
   const kill = async (s: TmuxSession): Promise<void> => {
     if (!connId) return
-    if (!(await dialogs.confirm({ title: '結束 tmux 工作階段', message: `結束「${s.name}」？其中執行的程式（包含 AI 代理）會被終止。`, danger: true, okLabel: '結束' }))) return
+    if (!(await dialogs.confirm({ title: t('結束 tmux 工作階段'), message: t('結束「{name}」？其中執行的程式（包含 AI 代理）會被終止。', { name: s.name }), danger: true, okLabel: t('結束') }))) return
     await api.agents.tmuxKill(connId, s.name).catch((e) => toastError(e))
     void refreshSessions()
   }
@@ -128,43 +129,43 @@ export function AgentsPanel(): React.JSX.Element {
   return (
     <div className="panel agents-panel">
       <div className="panel-header">
-        <span className="panel-title">AI 代理</span>
+        <span className="panel-title">{t('AI 代理')}</span>
         <span className="spacer" />
-        <button className="icon-btn" title="新增自訂代理" onClick={() => void addCustom()}>
+        <button className="icon-btn" title={t('新增自訂代理')} onClick={() => void addCustom()}>
           <Plus size={16} />
         </button>
-        <button className="icon-btn" title="重新偵測" onClick={() => void detect()} disabled={!connected}>
+        <button className="icon-btn" title={t('重新偵測')} onClick={() => void detect()} disabled={!connected}>
           <RefreshCw size={15} className={detecting ? 'spin' : ''} />
         </button>
       </div>
       <ConnPicker />
       {!connected ? (
-        <div className="empty">連上遠端主機後，就能在這裡啟動並指揮 Claude Code、Codex、pi 等程式碼代理。</div>
+        <div className="empty">{t('連上遠端主機後，就能在這裡啟動並指揮 Claude Code、Codex、pi 等程式碼代理。')}</div>
       ) : (
         <div className="panel-scroll">
           <div className="section">
-            <label className="field-label">工作目錄</label>
+            <label className="field-label">{t('工作目錄')}</label>
             <div className="input-btn">
               <input value={cwd} onChange={(e) => setCwd(e.target.value)} spellCheck={false} />
-              <button className="icon-btn" title="使用檔案面板目前位置" onClick={() => setCwd(filesCwd ?? conn?.homeDir ?? '')}>
+              <button className="icon-btn" title={t('使用檔案面板目前位置')} onClick={() => setCwd(filesCwd ?? conn?.homeDir ?? '')}>
                 <FolderInput size={15} />
               </button>
             </div>
-            <label className="check" title={env && !env.tmux ? '遠端未安裝 tmux' : ''}>
+            <label className="check" title={env && !env.tmux ? t('遠端未安裝 tmux') : ''}>
               <input type="checkbox" checked={useTmux} disabled={!env?.tmux} onChange={(e) => saveSettings({ agentUseTmux: e.target.checked })} />
-              在 tmux 中執行（斷線後代理繼續工作，可再接回）
+              {t('在 tmux 中執行（斷線後代理繼續工作，可再接回）')}
             </label>
             {env && !env.tmux && (
               <div className="hint-box">
-                遠端沒有 tmux。
-                <button className="link-btn" onClick={() => connId && runInNewTerminal(connId, 'sudo apt install -y tmux || sudo dnf install -y tmux', '安裝 tmux')}>
-                  以 sudo 安裝 tmux
+                {t('遠端沒有 tmux。')}
+                <button className="link-btn" onClick={() => connId && runInNewTerminal(connId, 'sudo apt install -y tmux || sudo dnf install -y tmux', t('安裝 tmux'))}>
+                  {t('以 sudo 安裝 tmux')}
                 </button>
               </div>
             )}
             {env && (
               <div className="env-line">
-                {env.os || '未知系統'} ・ Node {env.node ? env.node.replace(/^.*\(/, '').replace(')', '') || '有' : '未安裝'}
+                {env.os || t('未知系統')} ・ Node {env.node ? env.node.replace(/^.*\(/, '').replace(')', '') || t('有') : t('未安裝')}
               </div>
             )}
           </div>
@@ -177,20 +178,20 @@ export function AgentsPanel(): React.JSX.Element {
                 <div className="agent-head">
                   <Bot size={16} />
                   <span className="agent-name">{a.name}</span>
-                  <span className={`chip ${status}`}>{status === 'detecting' ? '偵測中…' : status === 'ok' ? '已安裝' : '未安裝'}</span>
+                  <span className={`chip ${status}`}>{status === 'detecting' ? t('偵測中…') : status === 'ok' ? t('已安裝') : t('未安裝')}</span>
                   <span className="spacer" />
                   {!a.builtin && (
-                    <button className="icon-btn" title="移除" onClick={() => void removeCustom(a)}>
+                    <button className="icon-btn" title={t('移除')} onClick={() => void removeCustom(a)}>
                       <Trash2 size={13} />
                     </button>
                   )}
                 </div>
                 {path && <div className="agent-path" title={path}>{path}</div>}
-                {a.description && !path && <div className="agent-desc">{a.description}</div>}
+                {a.description && !path && <div className="agent-desc">{t(a.description)}</div>}
                 <div className="agent-args">
                   <input
                     value={args[a.id] ?? ''}
-                    placeholder="額外參數（選填）"
+                    placeholder={t('額外參數（選填）')}
                     onChange={(e) => setArgs((x) => ({ ...x, [a.id]: e.target.value }))}
                     onKeyDown={(e) => e.key === 'Enter' && start(a)}
                     spellCheck={false}
@@ -200,27 +201,27 @@ export function AgentsPanel(): React.JSX.Element {
                   <div className="presets">
                     {a.argPresets.map((p) => (
                       <button key={p.args} className={`chip-btn ${args[a.id] === p.args ? 'on' : ''}`} onClick={() => setArgs((x) => ({ ...x, [a.id]: x[a.id] === p.args ? '' : p.args }))}>
-                        {p.label}
+                        {t(p.label)}
                       </button>
                     ))}
                   </div>
                 )}
                 <div className="agent-actions">
-                  <button className="btn btn-sm btn-primary" onClick={() => start(a)} disabled={status === 'missing'} title={`在 ${posix.basename(cwd) || cwd} 啟動`}>
-                    <Play size={13} /> 啟動
+                  <button className="btn btn-sm btn-primary" onClick={() => start(a)} disabled={status === 'missing'} title={t('在 {v} 啟動', { v: posix.basename(cwd) || cwd })}>
+                    <Play size={13} /> {t('啟動')}
                   </button>
                   {a.install && (
                     <button className="btn btn-sm" onClick={(e) => actionMenu(e, a, 'install')}>
-                      <Download size={13} /> 安裝 <ChevronDown size={12} />
+                      <Download size={13} /> {t('安裝')} <ChevronDown size={12} />
                     </button>
                   )}
                   {a.login && (
                     <button className="btn btn-sm" onClick={(e) => actionMenu(e, a, 'login')}>
-                      <LogIn size={13} /> 登入 <ChevronDown size={12} />
+                      <LogIn size={13} /> {t('登入')} <ChevronDown size={12} />
                     </button>
                   )}
                   {a.docsUrl && (
-                    <button className="icon-btn" title="官方文件" onClick={() => api.app.openExternal(a.docsUrl!)}>
+                    <button className="icon-btn" title={t('官方文件')} onClick={() => api.app.openExternal(a.docsUrl!)}>
                       <BookOpen size={14} />
                     </button>
                   )}
@@ -231,30 +232,30 @@ export function AgentsPanel(): React.JSX.Element {
 
           <div className="section">
             <div className="section-title">
-              tmux 工作階段
+              {t('tmux 工作階段')}
               <span className="spacer" />
-              <button className="icon-btn" title="重新整理" onClick={() => void refreshSessions()}>
+              <button className="icon-btn" title={t('重新整理')} onClick={() => void refreshSessions()}>
                 <RefreshCw size={13} />
               </button>
             </div>
-            {sessions.length === 0 && <div className="muted small">目前沒有 tmux 工作階段。</div>}
+            {sessions.length === 0 && <div className="muted small">{t('目前沒有 tmux 工作階段。')}</div>}
             {sessions.map((s) => (
               <div key={s.name} className="tmux-row">
-                <span className={`status-dot ${s.attached ? 'connected' : 'idle'}`} title={s.attached ? '有終端機接著' : '背景執行中'} />
-                <span className="tmux-name" title={`建立於 ${new Date(s.created).toLocaleString('zh-TW')}`}>
+                <span className={`status-dot ${s.attached ? 'connected' : 'idle'}`} title={s.attached ? t('有終端機接著') : t('背景執行中')} />
+                <span className="tmux-name" title={t('建立於 {v}', { v: new Date(s.created).toLocaleString('zh-TW') })}>
                   {s.name}
                 </span>
-                <span className="muted small">{s.windows} 視窗</span>
+                <span className="muted small">{t('{windows} 視窗', { windows: s.windows })}</span>
                 <span className="spacer" />
                 <button className="btn btn-sm" onClick={() => attach(s)}>
-                  接回
+                  {t('接回')}
                 </button>
-                <button className="icon-btn danger" title="結束" onClick={() => void kill(s)}>
+                <button className="icon-btn danger" title={t('結束')} onClick={() => void kill(s)}>
                   <Unplug size={13} />
                 </button>
               </div>
             ))}
-            <div className="muted small tip">提示：在 tmux 中可用 Shift+拖曳 選取文字；滑鼠滾輪可捲動歷史輸出。</div>
+            <div className="muted small tip">{t('提示：在 tmux 中可用 Shift+拖曳 選取文字；滑鼠滾輪可捲動歷史輸出。')}</div>
           </div>
         </div>
       )}

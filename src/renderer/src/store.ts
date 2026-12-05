@@ -14,6 +14,7 @@ import type {
   TermExitInfo,
   TransferInfo
 } from '@shared/types'
+import { resolveLang, setLang, t as tt, type Lang } from '@shared/i18n'
 
 export const api = window.api
 export const isMac = api.platform === 'darwin'
@@ -106,6 +107,8 @@ export const uid = (): string =>
 interface State {
   ready: boolean
   appVersion: string
+  /** 作業系統語言（「跟隨系統」時使用） */
+  systemLocale: string
   encryptionAvailable: boolean
   profiles: Profile[]
   settings: Settings
@@ -130,6 +133,7 @@ interface State {
 export const useStore = create<State>(() => ({
   ready: false,
   appVersion: '',
+  systemLocale: '',
   encryptionAvailable: true,
   profiles: [],
   settings: DEFAULT_SETTINGS,
@@ -165,7 +169,7 @@ export function toast(text: string, kind: Toast['kind'] = 'info'): void {
 export function toastError(e: unknown, prefix = ''): void {
   const code = errorCode(e)
   if (code === 'CANCELED') return
-  toast((prefix ? prefix + '：' : '') + errorMessage(e).replace(/^\[\w+\]\s*/, ''), 'error')
+  toast((prefix ? tt('{context}：', { context: prefix }) : '') + errorMessage(e).replace(/^\[\w+\]\s*/, ''), 'error')
 }
 
 function openDialog<T>(d: DialogInput): Promise<T> {
@@ -224,9 +228,11 @@ export async function init(): Promise<void> {
     api.fwd.list(),
     api.x11.apps()
   ])
+  applyLang(settings.lang, info.locale)
   set({
     ready: true,
     appVersion: info.version,
+    systemLocale: info.locale,
     encryptionAvailable: info.encryptionAvailable,
     profiles,
     settings,
@@ -245,7 +251,7 @@ export async function init(): Promise<void> {
     // X11 出現新的問題（本機 X 伺服器沒開、伺服器拒絕等）時提示一次
     const prevErr = get().conns[info.id]?.x11?.lastError
     const err = info.x11?.lastError
-    if (err && err !== prevErr) toast(`X11：${err}`, 'warn')
+    if (err && err !== prevErr) toast(tt('X11：{err}', { err }), 'warn')
     set((s) => {
       const conns = { ...s.conns }
       if (info.status === 'disconnected' && !s.conns[info.id]) return {}
@@ -278,7 +284,17 @@ export async function refreshProfiles(): Promise<void> {
 
 export async function saveSettings(partial: Partial<Settings>): Promise<void> {
   const settings = await api.settings.set(partial)
+  if ('lang' in partial) applyLang(settings.lang, get().systemLocale)
   set({ settings })
+}
+
+const HTML_LANG: Record<Lang, string> = { 'zh-TW': 'zh-Hant-TW', 'zh-CN': 'zh-Hans-CN', ja: 'ja', en: 'en' }
+
+/** 套用介面語言：t() 立即改用新語言，<html lang> 讓中日文字形與字型跟著切換 */
+function applyLang(setting: Settings['lang'], systemLocale: string): void {
+  const lang = resolveLang(setting, [systemLocale, ...navigator.languages])
+  setLang(lang)
+  document.documentElement.lang = HTML_LANG[lang]
 }
 
 // ---------------- 分頁 ----------------
@@ -314,10 +330,10 @@ export async function closeTab(id: string): Promise<void> {
   if (!tab) return
   if (tab.kind === 'editor' && tab.dirty) {
     const ok = await dialogs.confirm({
-      title: '尚未儲存',
-      message: `「${tab.title}」有尚未儲存的變更，確定要關閉嗎？`,
+      title: tt('尚未儲存'),
+      message: tt('「{title}」有尚未儲存的變更，確定要關閉嗎？', { title: tab.title }),
       danger: true,
-      okLabel: '不儲存並關閉'
+      okLabel: tt('不儲存並關閉')
     })
     if (!ok) return
   }
@@ -394,7 +410,7 @@ async function connectWithId(profileId: string, connId: string, withTerminal: bo
       else delete conns[connId]
       return { conns, focusConnId: s.focusConnId === connId && !tabsUseIt ? null : s.focusConnId }
     })
-    toastError(e, `無法連線到 ${p.name}`)
+    toastError(e, tt('無法連線到 {name}', { name: p.name }))
     return null
   }
 }
@@ -428,11 +444,11 @@ export async function quickConnect(input: string): Promise<void> {
     rest = rest.slice(rest.lastIndexOf('@') + 1)
   }
   const hm = /^\[?([^\]\s]+?)\]?(?::(\d+))?$/.exec(rest)
-  if (!hm) return toast('格式不正確，請輸入 使用者@主機[:連接埠]', 'warn')
+  if (!hm) return toast(tt('格式不正確，請輸入 使用者@主機[:連接埠]'), 'warn')
   const host = hm[1]
   if (hm[2]) port = Number(hm[2])
   if (!user) {
-    const u = await dialogs.input({ title: '快速連線', label: `登入 ${host} 的使用者名稱` })
+    const u = await dialogs.input({ title: tt('快速連線'), label: tt('登入 {host} 的使用者名稱', { host }) })
     if (!u) return
     user = u
   }
@@ -510,7 +526,7 @@ export async function reopenTerminal(tabId: string): Promise<void> {
     if (c?.status === 'connecting') return
     const ok = await connectWithId(t.profileId, t.connId, false)
     if (!ok) {
-      updateTerm(tabId, { status: 'error', error: '重新連線失敗' })
+      updateTerm(tabId, { status: 'error', error: tt('重新連線失敗') })
       return
     }
   }
@@ -558,7 +574,7 @@ export function appendToComposer(connId: string | null, text: string): void {
     target = cands.filter((t) => t.agentId).pop() ?? cands.pop()
   }
   if (!target) {
-    toast('沒有可用的終端機分頁，請先啟動 AI 代理', 'warn')
+    toast(tt('沒有可用的終端機分頁，請先啟動 AI 代理'), 'warn')
     return
   }
   const id = target.id
@@ -569,7 +585,7 @@ export function appendToComposer(connId: string | null, text: string): void {
   })
   updateTerm(id, { composerOpen: true })
   setActiveTab(id)
-  toast(`已加入「${target.title}」的 AI 輸入框`, 'success')
+  toast(tt('已加入「{title}」的 AI 輸入框', { title: target.title }), 'success')
 }
 
 export function setDraft(tabId: string, text: string): void {
@@ -593,15 +609,15 @@ export async function openRemoteFile(connId: string, path: string, sudo = false)
       const code = errorCode(e)
       if (code === 'EACCES' && !sudo) {
         const ok = await dialogs.confirm({
-          title: '權限不足',
-          message: `沒有讀取 ${path} 的權限。要改用 sudo 開啟嗎？`,
-          okLabel: '以 sudo 開啟'
+          title: tt('權限不足'),
+          message: tt('沒有讀取 {path} 的權限。要改用 sudo 開啟嗎？', { path }),
+          okLabel: tt('以 sudo 開啟')
         })
         if (!ok) return
         sudo = true
         r = await api.fs.read(connId, path, { sudo: true })
       } else if (code === 'TOO_LARGE') {
-        const ok = await dialogs.confirm({ title: '檔案很大', message: `${errorMessage(e).replace(/^\[\w+\]\s*/, '')}。仍要開啟嗎？`, okLabel: '仍要開啟' })
+        const ok = await dialogs.confirm({ title: tt('檔案很大'), message: tt('{v}。仍要開啟嗎？', { v: errorMessage(e).replace(/^\[\w+\]\s*/, '') }), okLabel: tt('仍要開啟') })
         if (!ok) return
         r = await api.fs.read(connId, path, { force: true })
       } else throw e
@@ -616,9 +632,9 @@ export async function openRemoteFile(connId: string, path: string, sudo = false)
       dirty: false,
       loadVersion: 0
     })
-    if (r.encoding !== 'utf8') toast(`以 ${r.encoding.toUpperCase()} 編碼開啟 ${posix.basename(path)}`, 'info')
+    if (r.encoding !== 'utf8') toast(tt('以 {v} 編碼開啟 {posix}', { v: r.encoding.toUpperCase(), posix: posix.basename(path) }), 'info')
   } catch (e) {
-    toastError(e, `無法開啟 ${posix.basename(path)}`)
+    toastError(e, tt('無法開啟 {posix}', { posix: posix.basename(path) }))
   }
 }
 
@@ -638,14 +654,14 @@ export async function openLocalFile(): Promise<void> {
       loadVersion: 0
     })
   } catch (e) {
-    toastError(e, '無法開啟檔案')
+    toastError(e, tt('無法開啟檔案'))
   }
 }
 
 export async function reloadEditor(tabId: string): Promise<void> {
   const t = get().tabs.find((x) => x.id === tabId)
   if (!t || t.kind !== 'editor') return
-  if (t.dirty && !(await dialogs.confirm({ title: '重新載入', message: '放棄尚未儲存的變更並重新載入？', danger: true, okLabel: '重新載入' })))
+  if (t.dirty && !(await dialogs.confirm({ title: tt('重新載入'), message: tt('放棄尚未儲存的變更並重新載入？'), danger: true, okLabel: tt('重新載入') })))
     return
   try {
     const r =
@@ -654,7 +670,7 @@ export async function reloadEditor(tabId: string): Promise<void> {
         : await api.local.read(t.source.path)
     updateEditor(tabId, { initialContent: r.content, encoding: r.encoding, dirty: false, loadVersion: t.loadVersion + 1 })
   } catch (e) {
-    toastError(e, '重新載入失敗')
+    toastError(e, tt('重新載入失敗'))
   }
 }
 
@@ -672,9 +688,9 @@ export async function saveEditor(tabId: string, content: string): Promise<boolea
       } catch (e) {
         if (errorCode(e) !== 'EACCES' || src.sudo) throw e
         const ok = await dialogs.confirm({
-          title: '權限不足',
-          message: `沒有寫入 ${src.path} 的權限。要改用 sudo 儲存嗎？\n（會保留原檔案的擁有者與權限）`,
-          okLabel: '以 sudo 儲存'
+          title: tt('權限不足'),
+          message: tt('沒有寫入 {path} 的權限。要改用 sudo 儲存嗎？\n（會保留原檔案的擁有者與權限）', { path: src.path }),
+          okLabel: tt('以 sudo 儲存')
         })
         if (!ok) return false
         await api.fs.write(src.connId, src.path, content, t.encoding, true)
@@ -682,10 +698,10 @@ export async function saveEditor(tabId: string, content: string): Promise<boolea
       }
     }
     updateEditor(tabId, { dirty: false })
-    toast(`已儲存 ${t.title}`, 'success')
+    toast(tt('已儲存 {title}', { title: t.title }), 'success')
     return true
   } catch (e) {
-    toastError(e, `儲存 ${t.title} 失敗`)
+    toastError(e, tt('儲存 {title} 失敗', { title: t.title }))
     return false
   }
 }

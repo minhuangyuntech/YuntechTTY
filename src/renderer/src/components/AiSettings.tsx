@@ -4,25 +4,26 @@ import type { AiKeyProvider, AiKeyStatus, AiModelInfo, AiProvider, AiSettings as
 import { errorMessage } from '@shared/shell'
 import { runAi } from '../aiClient'
 import { api, saveSettings, toast, useStore } from '../store'
+import { t as tt, tk } from '@shared/i18n'
 
 const PROVIDERS: { value: AiProvider; label: string }[] = [
   { value: 'anthropic', label: 'Anthropic Claude API（API Key）' },
-  { value: 'openrouter', label: 'OpenRouter（一把 API Key 使用數百種模型，含免費模型）' },
-  { value: 'openai', label: 'OpenAI 相容 API（OpenAI、Gemini、Ollama、LM Studio…）' },
-  { value: 'remote-cli', label: '遠端 Claude Code（claude -p，免 API Key，使用遠端已登入的帳號）' }
+  { value: 'openrouter', label: tk('OpenRouter（一把 API Key 使用數百種模型，含免費模型）') },
+  { value: 'openai', label: tk('OpenAI 相容 API（OpenAI、Gemini、Ollama、LM Studio…）') },
+  { value: 'remote-cli', label: tk('遠端 Claude Code（claude -p，免 API Key，使用遠端已登入的帳號）') }
 ]
 
 const OPENAI_PRESETS: { label: string; url: string; model: string }[] = [
-  { label: 'OpenAI', url: 'https://api.openai.com/v1', model: '例：gpt-5-mini' },
-  { label: 'Google Gemini（OpenAI 相容端點）', url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '例：gemini-2.5-flash' },
-  { label: 'Ollama（本機，免金鑰）', url: 'http://localhost:11434/v1', model: '例：qwen3:8b' },
-  { label: 'LM Studio（本機，免金鑰）', url: 'http://localhost:1234/v1', model: '已載入的模型名稱' }
+  { label: 'OpenAI', url: 'https://api.openai.com/v1', model: tk('例：gpt-5-mini') },
+  { label: tk('Google Gemini（OpenAI 相容端點）'), url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: tk('例：gemini-2.5-flash') },
+  { label: tk('Ollama（本機，免金鑰）'), url: 'http://localhost:11434/v1', model: tk('例：qwen3:8b') },
+  { label: tk('LM Studio（本機，免金鑰）'), url: 'http://localhost:1234/v1', model: tk('已載入的模型名稱') }
 ]
 
 const KEY_INFO: Record<AiKeyProvider, { name: string; env: string; placeholder: string }> = {
-  anthropic: { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', placeholder: 'sk-ant-…（在 console.anthropic.com 建立）' },
-  openrouter: { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', placeholder: 'sk-or-v1-…（在 openrouter.ai/keys 建立）' },
-  openai: { name: '', env: 'OPENAI_API_KEY', placeholder: 'sk-…（本機 Ollama／LM Studio 可留空）' }
+  anthropic: { name: 'Anthropic', env: 'ANTHROPIC_API_KEY', placeholder: tk('sk-ant-…（在 console.anthropic.com 建立）') },
+  openrouter: { name: 'OpenRouter', env: 'OPENROUTER_API_KEY', placeholder: tk('sk-or-v1-…（在 openrouter.ai/keys 建立）') },
+  openai: { name: '', env: 'OPENAI_API_KEY', placeholder: tk('sk-…（本機 Ollama／LM Studio 可留空）') }
 }
 
 const MODEL_FIELD = { anthropic: 'anthropicModel', openrouter: 'openrouterModel', openai: 'openaiModel' } as const
@@ -34,9 +35,9 @@ const BASE_DEFAULT: Record<AiKeyProvider, string> = {
 }
 
 const KEY_LABEL: Record<AiKeyStatus['anthropic'], string> = {
-  saved: '已儲存（加密）',
-  env: '使用環境變數',
-  none: '未設定'
+  saved: tk('已儲存（加密）'),
+  env: tk('使用環境變數'),
+  none: tk('未設定')
 }
 
 const CUSTOM = '__custom__'
@@ -77,9 +78,9 @@ function isFree(m: AiModelInfo): boolean {
   return m.promptPrice === 0 && m.completionPrice === 0
 }
 function optionLabel(p: AiKeyProvider, m: AiModelInfo): string {
-  if (p !== 'openrouter') return m.name ? `${m.name}（${m.id}）` : m.id
+  if (p !== 'openrouter') return m.name ? tt('{name}（{id}）', { name: m.name, id: m.id }) : m.id
   const bits = [m.id]
-  if (isFree(m)) bits.push('免費')
+  if (isFree(m)) bits.push(tt('免費'))
   else if (m.promptPrice !== undefined && m.completionPrice !== undefined) bits.push(`${price(m.promptPrice)} / ${price(m.completionPrice)}`)
   if (m.contextLength) bits.push(ctx(m.contextLength))
   return bits.join('・')
@@ -88,14 +89,14 @@ function modelDetail(p: AiKeyProvider, m: AiModelInfo): string {
   const bits: string[] = []
   // 其他服務的名稱已顯示在選項中，只有 OpenRouter 另外列出
   if (m.name && p === 'openrouter') bits.push(m.name)
-  if (m.contextLength) bits.push(`上下文 ${ctx(m.contextLength)} tokens`)
-  if (isFree(m)) bits.push('免費（有每日次數限制）')
+  if (m.contextLength) bits.push(tt('上下文 {ctx} tokens', { ctx: ctx(m.contextLength) }))
+  if (isFree(m)) bits.push(tt('免費（有每日次數限制）'))
   else if (m.promptPrice !== undefined && m.completionPrice !== undefined)
-    bits.push(`每百萬 tokens：輸入 ${price(m.promptPrice)}、輸出 ${price(m.completionPrice)}`)
+    bits.push(tt('每百萬 tokens：輸入 {price}、輸出 {price2}', { price: price(m.promptPrice), price2: price(m.completionPrice) }))
   return bits.join('・')
 }
 function matches(m: AiModelInfo, terms: string[]): boolean {
-  const hay = `${m.id} ${m.name ?? ''} ${isFree(m) ? 'free 免費' : ''}`.toLowerCase()
+  const hay = `${m.id} ${m.name ?? ''} ${isFree(m) ? tt('free 免費') : ''}`.toLowerCase()
   return terms.every((t) => hay.includes(t))
 }
 
@@ -161,7 +162,7 @@ export function AiSettingsSection(): React.JSX.Element {
       if (keyInput.trim()) {
         setKeys(await api.ai.setKey(kp, keyInput.trim()))
         setKeyInput('')
-        toast('API Key 驗證成功並已儲存', 'success')
+        toast(tt('API Key 驗證成功並已儲存'), 'success')
       }
     } catch (e) {
       setProbe({ ok: false, text: errorMessage(e).replace(/^\[\w+\]\s*/, '') })
@@ -179,7 +180,7 @@ export function AiSettingsSection(): React.JSX.Element {
       gotModels(list)
       setProbe({
         ok: true,
-        text: list.length ? `已載入 ${list.length} 個模型，請從下拉選單選擇。` : '服務沒有回傳任何模型，請直接輸入模型名稱。'
+        text: list.length ? tt('已載入 {length} 個模型，請從下拉選單選擇。', { length: list.length }) : tt('服務沒有回傳任何模型，請直接輸入模型名稱。')
       })
       if (!list.length) setCustom(true)
     } catch (e) {
@@ -193,14 +194,14 @@ export function AiSettingsSection(): React.JSX.Element {
     if (!kp || !keyInput.trim()) return
     setKeys(await api.ai.setKey(kp, keyInput.trim()))
     setKeyInput('')
-    toast('API Key 已儲存', 'success')
+    toast(tt('API Key 已儲存'), 'success')
   }
 
   const clearKey = async (): Promise<void> => {
     if (!kp) return
     setKeys(await api.ai.setKey(kp, null))
     setProbe(null)
-    toast('已清除 API Key', 'success')
+    toast(tt('已清除 API Key'), 'success')
   }
 
   const test = async (): Promise<void> => {
@@ -239,13 +240,13 @@ export function AiSettingsSection(): React.JSX.Element {
 
   return (
     <>
-      <h4>AI 翻譯與摘要</h4>
+      <h4>{tt('AI 翻譯與摘要')}</h4>
       <label>
-        使用的服務
+        {tt('使用的服務')}
         <select value={ai.provider} onChange={(e) => set({ provider: e.target.value as AiProvider })}>
           {PROVIDERS.map((p) => (
             <option key={p.value} value={p.value}>
-              {p.label}
+              {tt(p.label)}
             </option>
           ))}
         </select>
@@ -254,17 +255,17 @@ export function AiSettingsSection(): React.JSX.Element {
       {ai.provider === 'openai' && (
         <>
           <label>
-            服務商預設
+            {tt('服務商預設')}
             <select
               value={preset?.url ?? ''}
               onChange={(e) => {
                 if (e.target.value) set({ openaiBaseUrl: e.target.value })
               }}
             >
-              <option value="">（自訂）</option>
+              <option value="">{tt('（自訂）')}</option>
               {OPENAI_PRESETS.map((p) => (
                 <option key={p.url} value={p.url}>
-                  {p.label}
+                  {tt(p.label)}
                 </option>
               ))}
             </select>
@@ -282,15 +283,15 @@ export function AiSettingsSection(): React.JSX.Element {
             <span className="key-label">
               <KeyRound size={13} /> {KEY_INFO[kp].name} API Key
               <span className={`chip ${keys?.[kp] === 'none' ? '' : 'ok'}`}>
-                {keys ? (keys[kp] === 'saved' && !keys.encryptionAvailable ? '已儲存（本次執行有效）' : KEY_LABEL[keys[kp]]) : '…'}
-                {keys?.[kp] === 'env' ? `（${KEY_INFO[kp].env}）` : ''}
+                {keys ? (keys[kp] === 'saved' && !keys.encryptionAvailable ? tt('已儲存（本次執行有效）') : tt(KEY_LABEL[keys[kp]])) : '…'}
+                {keys?.[kp] === 'env' ? tt('（{env}）', { env: KEY_INFO[kp].env }) : ''}
               </span>
             </span>
             <div className="input-btn">
               <input
                 type="password"
                 value={keyInput}
-                placeholder={keys && keys[kp] !== 'none' ? '輸入新的金鑰以取代目前的金鑰' : KEY_INFO[kp].placeholder}
+                placeholder={keys && keys[kp] !== 'none' ? tt('輸入新的金鑰以取代目前的金鑰') : tt(KEY_INFO[kp].placeholder)}
                 onChange={(e) => setKeyInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && void testConn()}
                 autoComplete="off"
@@ -300,14 +301,14 @@ export function AiSettingsSection(): React.JSX.Element {
                 className="btn"
                 onClick={() => void testConn()}
                 disabled={!canTest || !!busy}
-                title="驗證金鑰與網路連線並載入模型清單（不呼叫模型、不產生費用）；新金鑰驗證成功後自動儲存"
+                title={tt('驗證金鑰與網路連線並載入模型清單（不呼叫模型、不產生費用）；新金鑰驗證成功後自動儲存')}
               >
-                <PlugZap size={14} /> {busy === 'test' ? '測試中…' : '測試連線'}
+                <PlugZap size={14} /> {busy === 'test' ? tt('測試中…') : tt('測試連線')}
               </button>
               <button className="btn" onClick={() => void saveKey()} disabled={!keyInput.trim()}>
-                儲存
+                {tt('儲存')}
               </button>
-              <button className="icon-btn danger" title="清除已儲存的金鑰" onClick={() => void clearKey()} disabled={keys?.[kp] !== 'saved'}>
+              <button className="icon-btn danger" title={tt('清除已儲存的金鑰')} onClick={() => void clearKey()} disabled={keys?.[kp] !== 'saved'}>
                 <Trash2 size={14} />
               </button>
             </div>
@@ -324,11 +325,11 @@ export function AiSettingsSection(): React.JSX.Element {
       {kp && (
         <label>
           <span>
-            模型
+            {tt('模型')}
             {models && models.length > 0 && (
               <span className="muted small">
                 {' '}
-                （清單 {models.length} 個{kp === 'openrouter' && freeCount ? `，其中免費 ${freeCount} 個` : ''}）
+                {tt('（清單 {length} 個{v}）', { length: models.length, v: kp === 'openrouter' && freeCount ? tt('，其中免費 {freeCount} 個', { freeCount }) : '' })}
               </span>
             )}
           </span>
@@ -336,7 +337,7 @@ export function AiSettingsSection(): React.JSX.Element {
             <input
               className="model-filter"
               value={filter}
-              placeholder={kp === 'openrouter' ? '篩選模型，例如：claude、gpt、gemini、free（多個字詞以空白分隔）' : '篩選模型'}
+              placeholder={kp === 'openrouter' ? tt('篩選模型，例如：claude、gpt、gemini、free（多個字詞以空白分隔）') : tt('篩選模型')}
               onChange={(e) => setFilter(e.target.value)}
               spellCheck={false}
             />
@@ -351,14 +352,14 @@ export function AiSettingsSection(): React.JSX.Element {
                   else setModel(e.target.value)
                 }}
               >
-                {!model && <option value="">（請選擇模型）</option>}
+                {!model && <option value="">{tt('（請選擇模型）')}</option>}
                 {shown.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.id === model && !selected ? `${m.id}（目前設定，不在清單中）` : optionLabel(kp, m)}
+                    {m.id === model && !selected ? tt('{id}（目前設定，不在清單中）', { id: m.id }) : optionLabel(kp, m)}
                   </option>
                 ))}
-                {filter && matchCount === 0 && <option disabled>（沒有符合「{filter}」的模型）</option>}
-                <option value={CUSTOM}>自訂模型名稱…</option>
+                {filter && matchCount === 0 && <option disabled>{tt('（沒有符合「{filter}」的模型）', { filter })}</option>}
+                <option value={CUSTOM}>{tt('自訂模型名稱…')}</option>
               </select>
             ) : (
               <input
@@ -366,9 +367,9 @@ export function AiSettingsSection(): React.JSX.Element {
                 list={kp === 'anthropic' ? 'yt-anthropic-models' : undefined}
                 placeholder={
                   kp === 'openrouter'
-                    ? '例：anthropic/claude-haiku-5-5（可按「載入可用模型」挑選）'
+                    ? tt('例：anthropic/claude-haiku-5-5（可按「載入可用模型」挑選）')
                     : kp === 'openai'
-                      ? (preset?.model ?? '模型名稱')
+                      ? (preset ? tt(preset.model) : tt('模型名稱'))
                       : 'claude-haiku-5-5'
                 }
                 onChange={(e) => setModel(e.target.value)}
@@ -377,27 +378,27 @@ export function AiSettingsSection(): React.JSX.Element {
             )}
             {custom && models && models.length > 0 && (
               <button className="btn" onClick={() => setCustom(false)}>
-                從清單選擇
+                {tt('從清單選擇')}
               </button>
             )}
             <button
               className="btn"
               onClick={() => void loadModels()}
               disabled={!!busy || (kp !== 'openrouter' && !canTest)}
-              title={kp === 'openrouter' ? '從 OpenRouter 取得最新模型清單（不需金鑰）' : '使用目前的金鑰取得服務提供的模型清單'}
+              title={kp === 'openrouter' ? tt('從 OpenRouter 取得最新模型清單（不需金鑰）') : tt('使用目前的金鑰取得服務提供的模型清單')}
             >
-              <ListRestart size={14} /> {busy === 'models' ? '載入中…' : '載入可用模型'}
+              <ListRestart size={14} /> {busy === 'models' ? tt('載入中…') : tt('載入可用模型')}
             </button>
           </div>
           <datalist id="yt-anthropic-models">
-            <option value="claude-haiku-5-5">Haiku 5.5（快速、便宜，建議用於翻譯）</option>
+            <option value="claude-haiku-5-5">{tt('Haiku 5.5（快速、便宜，建議用於翻譯）')}</option>
             <option value="claude-sonnet-5-5">Sonnet 5.5</option>
             <option value="claude-opus-5-5">Opus 5.5</option>
           </datalist>
           {usePicker && selected && modelDetail(kp, selected) && <span className="muted small">{modelDetail(kp, selected)}</span>}
           {kp === 'openrouter' && (
             <span className="muted small">
-              價格為每百萬 tokens 的「輸入 / 輸出」費用（美元）。翻譯建議選快速、便宜的模型；免費模型（:free）有每日次數限制。
+              {tt('價格為每百萬 tokens 的「輸入 / 輸出」費用（美元）。翻譯建議選快速、便宜的模型；免費模型（:free）有每日次數限制。')}
             </span>
           )}
         </label>
@@ -405,7 +406,7 @@ export function AiSettingsSection(): React.JSX.Element {
 
       {(kp === 'anthropic' || kp === 'openrouter') && (
         <label>
-          Base URL（選填，{kp === 'anthropic' ? '公司／學校閘道才需要' : '一般不需更改'}）
+          {tt('Base URL（選填，{v}）', { v: kp === 'anthropic' ? tt('公司／學校閘道才需要') : tt('一般不需更改') })}
           <input
             value={baseRaw}
             placeholder={BASE_DEFAULT[kp]}
@@ -417,30 +418,30 @@ export function AiSettingsSection(): React.JSX.Element {
 
       {ai.provider === 'remote-cli' && (
         <label>
-          遠端指令（內容由 stdin 傳入，指示文字附加在最後）
+          {tt('遠端指令（內容由 stdin 傳入，指示文字附加在最後）')}
           <input value={ai.remoteCommand} onChange={(e) => set({ remoteCommand: e.target.value })} spellCheck={false} />
-          <span className="muted small">需先在遠端安裝並登入 Claude Code；可加上「--model haiku」加快速度。會計入遠端帳號的用量。</span>
+          <span className="muted small">{tt('需先在遠端安裝並登入 Claude Code；可加上「--model haiku」加快速度。會計入遠端帳號的用量。')}</span>
         </label>
       )}
 
       <label className="check">
         <input type="checkbox" checked={ai.autoTranslateDefault} onChange={(e) => set({ autoTranslateDefault: e.target.checked })} />
-        新開的 AI 代理分頁自動開啟 AI 助理並翻譯回覆
+        {tt('新開的 AI 代理分頁自動開啟 AI 助理並翻譯回覆')}
       </label>
       <label className="check">
         <input type="checkbox" checked={ai.redactSecrets !== false} onChange={(e) => set({ redactSecrets: e.target.checked })} />
-        送出前遮蔽敏感資訊（登入與 sudo 密碼、API Key、Token、私鑰、password=… 的值）
+        {tt('送出前遮蔽敏感資訊（登入與 sudo 密碼、API Key、Token、私鑰、password=… 的值）')}
       </label>
       <span className="muted small">
-        隱私：翻譯、摘要與指令助手會把終端機畫面或代理回覆送到上面選擇的服務（遠端 Claude Code 模式則經由遠端主機送出），請依所屬單位的規定使用。遮蔽只能攔下常見格式，請勿在畫面上顯示不能外流的資料。
+        {tt('隱私：翻譯、摘要與指令助手會把終端機畫面或代理回覆送到上面選擇的服務（遠端 Claude Code 模式則經由遠端主機送出），請依所屬單位的規定使用。遮蔽只能攔下常見格式，請勿在畫面上顯示不能外流的資料。')}
       </span>
 
       <div className="btn-row">
         <button className="btn btn-sm" onClick={() => void test()} disabled={testing}>
-          <Zap size={13} /> {testing ? '測試中…' : '測試翻譯'}
+          <Zap size={13} /> {testing ? tt('測試中…') : tt('測試翻譯')}
         </button>
         <span className="muted small">
-          「測試連線」只驗證金鑰與網路，不會呼叫模型；「測試翻譯」會以所選模型實際翻譯一句話。API Key 以作業系統金鑰加密，只在本機使用，不會送到遠端主機。
+          {tt('「測試連線」只驗證金鑰與網路，不會呼叫模型；「測試翻譯」會以所選模型實際翻譯一句話。API Key 以作業系統金鑰加密，只在本機使用，不會送到遠端主機。')}
         </span>
       </div>
       {testOut && <div className={testOut.ok ? 'hint-box' : 'error-box inline'}>{testOut.text || '…'}</div>}

@@ -2,6 +2,7 @@ import { StringDecoder } from 'node:string_decoder'
 import type { ClientChannel } from 'ssh2'
 import type { PromptKind, TermExitInfo, TermNotice } from '@shared/types'
 import type { SshConnection } from './connection'
+import { t } from '@shared/i18n'
 
 export interface TerminalSink {
   data(termId: string, chunk: Buffer): void
@@ -168,8 +169,8 @@ export class TerminalSession {
       this.sudoCheck = { pw, timer: setTimeout(() => this.finishSudoCheck(true), 3000) }
     } else {
       const ans = await this.conn.hooks.ui.askSecret({
-        title: '輸入密碼',
-        message: '輸入的密碼會直接送到終端機，不會顯示也不會儲存。',
+        title: t('輸入密碼'),
+        message: t('輸入的密碼會直接送到終端機，不會顯示也不會儲存。'),
         allowRemember: false
       })
       if (!ans || this.closed) return false

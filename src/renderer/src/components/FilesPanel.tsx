@@ -37,6 +37,7 @@ import {
 } from '../store'
 import { ConnPicker } from './ConnPicker'
 import { useContextMenu, type MenuItem } from './ContextMenu'
+import { t as tt } from '@shared/i18n'
 
 function isDirLike(e: FileEntry): boolean {
   return e.type === 'dir' || (e.type === 'link' && e.linkTarget === 'dir')
@@ -82,7 +83,7 @@ export function FilesPanel(): React.JSX.Element {
         const code = errorCode(e)
         const msg = String((e as Error).message).replace(/^.*?\[\w+\]\s*/, '')
         setEntries([])
-        setError(code === 'EACCES' && !asSudo ? `${msg}。可開啟上方盾牌圖示（root 瀏覽模式）以 sudo 檢視。` : msg)
+        setError(code === 'EACCES' && !asSudo ? tt('{msg}。可開啟上方盾牌圖示（root 瀏覽模式）以 sudo 檢視。', { msg }) : msg)
       } finally {
         setLoading(false)
       }
@@ -112,16 +113,16 @@ export function FilesPanel(): React.JSX.Element {
       if (okMsg) toast(okMsg, 'success')
     } catch (e) {
       if (errorCode(e) === 'EACCES' && !sudo) {
-        const ok = await dialogs.confirm({ title: '權限不足', message: `${label}需要較高權限，要改用 sudo 執行嗎？`, okLabel: '以 sudo 執行' })
+        const ok = await dialogs.confirm({ title: tt('權限不足'), message: tt('{label}需要較高權限，要改用 sudo 執行嗎？', { label }), okLabel: tt('以 sudo 執行') })
         if (ok) {
           try {
             await op(true)
             if (okMsg) toast(okMsg, 'success')
           } catch (e2) {
-            toastError(e2, label + '失敗')
+            toastError(e2, label + tt('失敗'))
           }
         }
-      } else toastError(e, label + '失敗')
+      } else toastError(e, label + tt('失敗'))
     }
     refresh()
   }
@@ -133,56 +134,56 @@ export function FilesPanel(): React.JSX.Element {
   }
 
   const newFile = async (): Promise<void> => {
-    const name = await dialogs.input({ title: '新增檔案', label: `在 ${cwd} 建立檔案`, placeholder: 'example.txt' })
+    const name = await dialogs.input({ title: tt('新增檔案'), label: tt('在 {cwd} 建立檔案', { cwd }), placeholder: 'example.txt' })
     if (!name || !connId) return
     const p = posix.join(cwd, name)
-    await withSudoFallback('建立檔案', (s) => api.fs.createFile(connId, p, s))
+    await withSudoFallback(tt('建立檔案'), (s) => api.fs.createFile(connId, p, s))
     void openRemoteFile(connId, p, sudo)
   }
 
   const newFolder = async (): Promise<void> => {
-    const name = await dialogs.input({ title: '新增資料夾', label: `在 ${cwd} 建立資料夾` })
+    const name = await dialogs.input({ title: tt('新增資料夾'), label: tt('在 {cwd} 建立資料夾', { cwd }) })
     if (!name || !connId) return
-    await withSudoFallback('建立資料夾', (s) => api.fs.mkdir(connId, posix.join(cwd, name), s))
+    await withSudoFallback(tt('建立資料夾'), (s) => api.fs.mkdir(connId, posix.join(cwd, name), s))
   }
 
   const rename = async (e: FileEntry): Promise<void> => {
-    const name = await dialogs.input({ title: '重新命名', label: e.path, value: e.name, okLabel: '重新命名' })
+    const name = await dialogs.input({ title: tt('重新命名'), label: e.path, value: e.name, okLabel: tt('重新命名') })
     if (!name || name === e.name || !connId) return
-    await withSudoFallback('重新命名', (s) => api.fs.rename(connId, e.path, posix.join(posix.dirname(e.path), name), s))
+    await withSudoFallback(tt('重新命名'), (s) => api.fs.rename(connId, e.path, posix.join(posix.dirname(e.path), name), s))
   }
 
   const remove = async (items: FileEntry[]): Promise<void> => {
     if (!items.length || !connId) return
     const names = items.map((e) => e.name + (isDirLike(e) && e.type !== 'link' ? '/' : ''))
     const ok = await dialogs.confirm({
-      title: sudo ? '以 sudo 刪除' : '刪除',
-      message: `確定要永久刪除以下 ${items.length} 個項目？資料夾會連同內容一起刪除，無法復原。\n\n${names.slice(0, 12).join('\n')}${names.length > 12 ? '\n…' : ''}`,
+      title: sudo ? tt('以 sudo 刪除') : tt('刪除'),
+      message: tt('確定要永久刪除以下 {length} 個項目？資料夾會連同內容一起刪除，無法復原。\n\n{v}{v2}', { length: items.length, v: names.slice(0, 12).join('\n'), v2: names.length > 12 ? '\n…' : '' }),
       danger: true,
-      okLabel: '刪除'
+      okLabel: tt('刪除')
     })
     if (!ok) return
-    await withSudoFallback('刪除', (s) => api.fs.remove(connId, items.map((e) => e.path), s), `已刪除 ${items.length} 個項目`)
+    await withSudoFallback(tt('刪除'), (s) => api.fs.remove(connId, items.map((e) => e.path), s), tt('已刪除 {length} 個項目', { length: items.length }))
   }
 
   const chmod = async (e: FileEntry): Promise<void> => {
     if (!connId) return
     const r = await dialogs.chmod({ path: e.path, mode: e.mode, isDir: e.type === 'dir', sudo, owner: e.owner && e.group ? `${e.owner}:${e.group}` : e.owner })
     if (!r) return
-    await withSudoFallback('變更權限', async (s) => {
+    await withSudoFallback(tt('變更權限'), async (s) => {
       if (r.mode !== e.mode || r.recursive) await api.fs.chmod(connId, e.path, r.mode, { sudo: s, recursive: r.recursive })
       if (r.owner && r.owner !== (e.owner && e.group ? `${e.owner}:${e.group}` : e.owner)) await api.fs.chown(connId, e.path, r.owner, r.recursive)
-    }, '已更新權限')
+    }, tt('已更新權限'))
   }
 
   const download = async (items: FileEntry[]): Promise<void> => {
     if (!items.length || !connId) return
     try {
       const r = await api.transfer.download(connId, items.map((e) => e.path), sudo)
-      if (r?.status === 'done') toast(`下載完成：${r.label}`, 'success')
-      else if (r?.status === 'error') toast(`下載失敗：${r.error}`, 'error')
+      if (r?.status === 'done') toast(tt('下載完成：{label}', { label: r.label }), 'success')
+      else if (r?.status === 'error') toast(tt('下載失敗：{error}', { error: r.error }), 'error')
     } catch (e) {
-      toastError(e, '下載失敗')
+      toastError(e, tt('下載失敗'))
     }
   }
 
@@ -190,11 +191,11 @@ export function FilesPanel(): React.JSX.Element {
     if (!connId) return
     try {
       const r = await api.transfer.pickAndUpload(connId, dir, kind, sudo)
-      if (r?.status === 'done') toast(`上傳完成：${r.label}`, 'success')
-      else if (r?.status === 'error') toast(`上傳失敗：${r.error}`, 'error')
+      if (r?.status === 'done') toast(tt('上傳完成：{label}', { label: r.label }), 'success')
+      else if (r?.status === 'error') toast(tt('上傳失敗：{error}', { error: r.error }), 'error')
       refresh()
     } catch (e) {
-      toastError(e, '上傳失敗')
+      toastError(e, tt('上傳失敗'))
     }
   }
 
@@ -203,17 +204,17 @@ export function FilesPanel(): React.JSX.Element {
     try {
       const r = await api.transfer.uploadFiles(connId, files, dir, sudo)
       if (!r) return
-      if (r.status === 'done') toast(`上傳完成：${r.label}`, 'success')
-      else if (r.status === 'error') toast(`上傳失敗：${r.error}`, 'error')
+      if (r.status === 'done') toast(tt('上傳完成：{label}', { label: r.label }), 'success')
+      else if (r.status === 'error') toast(tt('上傳失敗：{error}', { error: r.error }), 'error')
       refresh()
     } catch (e) {
-      toastError(e, '上傳失敗')
+      toastError(e, tt('上傳失敗'))
     }
   }
 
   const copyPath = (p: string): void => {
     void api.clipboard.writeText(p)
-    toast('已複製路徑', 'success')
+    toast(tt('已複製路徑'), 'success')
   }
 
   const clickRow = (e: React.MouseEvent, entry: FileEntry): void => {
@@ -248,22 +249,22 @@ export function FilesPanel(): React.JSX.Element {
     const dirTarget = single && isDirLike(single) ? single.path : cwd
     const m: MenuItem[] = []
     if (single && !isDirLike(single)) {
-      m.push({ label: '開啟（編輯器）', onClick: () => openEntry(single) })
-      m.push({ label: '以 sudo 開啟', icon: <ShieldAlert size={14} />, onClick: () => connId && void openRemoteFile(connId, single.path, true) })
+      m.push({ label: tt('開啟（編輯器）'), onClick: () => openEntry(single) })
+      m.push({ label: tt('以 sudo 開啟'), icon: <ShieldAlert size={14} />, onClick: () => connId && void openRemoteFile(connId, single.path, true) })
     }
-    if (single && isDirLike(single)) m.push({ label: '開啟資料夾', onClick: () => go(single.path) })
-    m.push({ label: '下載…', icon: <Download size={14} />, onClick: () => void download(items) })
+    if (single && isDirLike(single)) m.push({ label: tt('開啟資料夾'), onClick: () => go(single.path) })
+    m.push({ label: tt('下載…'), icon: <Download size={14} />, onClick: () => void download(items) })
     if (single) {
       m.push({ type: 'sep' })
-      m.push({ label: '重新命名…', hint: 'F2', onClick: () => void rename(single) })
-      m.push({ label: '權限／擁有者…', onClick: () => void chmod(single) })
-      m.push({ label: '複製路徑', onClick: () => copyPath(single.path) })
+      m.push({ label: tt('重新命名…'), hint: 'F2', onClick: () => void rename(single) })
+      m.push({ label: tt('權限／擁有者…'), onClick: () => void chmod(single) })
+      m.push({ label: tt('複製路徑'), onClick: () => copyPath(single.path) })
     }
-    m.push({ label: `刪除${items.length > 1 ? ` ${items.length} 個項目` : ''}`, icon: <Trash2 size={14} />, danger: true, hint: 'Del', onClick: () => void remove(items) })
+    m.push({ label: tt('刪除{v}', { v: items.length > 1 ? tt(' {length} 個項目', { length: items.length }) : '' }), icon: <Trash2 size={14} />, danger: true, hint: 'Del', onClick: () => void remove(items) })
     m.push({ type: 'sep' })
-    m.push({ label: '在此開啟終端機', icon: <SquareTerminal size={14} />, onClick: () => connId && openTerminalHere(connId, dirTarget) })
+    m.push({ label: tt('在此開啟終端機'), icon: <SquareTerminal size={14} />, onClick: () => connId && openTerminalHere(connId, dirTarget) })
     m.push({
-      label: '在此啟動 AI 代理…',
+      label: tt('在此啟動 AI 代理…'),
       icon: <Bot size={14} />,
       onClick: () => {
         if (connId) setFilesCwd(connId, dirTarget)
@@ -271,13 +272,13 @@ export function FilesPanel(): React.JSX.Element {
       }
     })
     m.push({
-      label: '插入路徑到 AI 輸入框',
+      label: tt('插入路徑到 AI 輸入框'),
       icon: <CornerDownRight size={14} />,
       onClick: () => appendToComposer(connId, items.map((x) => x.path).join(' '))
     })
     if (single && isDirLike(single)) {
       m.push({ type: 'sep' })
-      m.push({ label: '上傳檔案到此資料夾…', icon: <Upload size={14} />, onClick: () => void upload('files', single.path) })
+      m.push({ label: tt('上傳檔案到此資料夾…'), icon: <Upload size={14} />, onClick: () => void upload('files', single.path) })
     }
     openMenu(e, m)
   }
@@ -286,16 +287,16 @@ export function FilesPanel(): React.JSX.Element {
     if ((e.target as HTMLElement).closest('.file-row')) return
     e.preventDefault()
     openMenu(e, [
-      { label: '新增檔案…', icon: <FilePlus size={14} />, onClick: () => void newFile() },
-      { label: '新增資料夾…', icon: <FolderPlus size={14} />, onClick: () => void newFolder() },
+      { label: tt('新增檔案…'), icon: <FilePlus size={14} />, onClick: () => void newFile() },
+      { label: tt('新增資料夾…'), icon: <FolderPlus size={14} />, onClick: () => void newFolder() },
       { type: 'sep' },
-      { label: '上傳檔案…', icon: <Upload size={14} />, onClick: () => void upload('files') },
-      { label: '上傳資料夾…', icon: <FolderUp size={14} />, onClick: () => void upload('folder') },
+      { label: tt('上傳檔案…'), icon: <Upload size={14} />, onClick: () => void upload('files') },
+      { label: tt('上傳資料夾…'), icon: <FolderUp size={14} />, onClick: () => void upload('folder') },
       { type: 'sep' },
-      { label: '在此開啟終端機', icon: <SquareTerminal size={14} />, onClick: () => connId && openTerminalHere(connId, cwd) },
-      { label: '在此啟動 AI 代理…', icon: <Bot size={14} />, onClick: () => showPanel('agents') },
-      { label: '複製目前路徑', onClick: () => copyPath(cwd) },
-      { label: '重新整理', icon: <RefreshCw size={14} />, onClick: refresh }
+      { label: tt('在此開啟終端機'), icon: <SquareTerminal size={14} />, onClick: () => connId && openTerminalHere(connId, cwd) },
+      { label: tt('在此啟動 AI 代理…'), icon: <Bot size={14} />, onClick: () => showPanel('agents') },
+      { label: tt('複製目前路徑'), onClick: () => copyPath(cwd) },
+      { label: tt('重新整理'), icon: <RefreshCw size={14} />, onClick: refresh }
     ])
   }
 
@@ -335,33 +336,33 @@ export function FilesPanel(): React.JSX.Element {
   return (
     <div className="panel files-panel" onKeyDown={onKey} tabIndex={-1}>
       <div className="panel-header">
-        <span className="panel-title">檔案</span>
+        <span className="panel-title">{tt('檔案')}</span>
         <span className="spacer" />
         <button
           className={`icon-btn ${sudo ? 'on warn' : ''}`}
-          title={sudo ? 'root 瀏覽模式（sudo）已開啟' : '開啟 root 瀏覽模式（以 sudo 檢視、編輯、刪除）'}
+          title={sudo ? tt('root 瀏覽模式（sudo）已開啟') : tt('開啟 root 瀏覽模式（以 sudo 檢視、編輯、刪除）')}
           onClick={() => setSudo((v) => !v)}
           disabled={!connected}
         >
           <ShieldAlert size={15} />
         </button>
-        <button className="icon-btn" title={showHidden ? '隱藏 . 開頭的檔案' : '顯示隱藏檔'} onClick={() => saveSettings({ showHiddenFiles: !showHidden })}>
+        <button className="icon-btn" title={showHidden ? tt('隱藏 . 開頭的檔案') : tt('顯示隱藏檔')} onClick={() => saveSettings({ showHiddenFiles: !showHidden })}>
           {showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
         </button>
-        <button className="icon-btn" title="重新整理" onClick={refresh} disabled={!connected}>
+        <button className="icon-btn" title={tt('重新整理')} onClick={refresh} disabled={!connected}>
           <RefreshCw size={15} className={loading ? 'spin' : ''} />
         </button>
       </div>
       <ConnPicker />
       {!connected ? (
-        <div className="empty">先在「連線」面板連上一台主機，就能在這裡管理遠端檔案。</div>
+        <div className="empty">{tt('先在「連線」面板連上一台主機，就能在這裡管理遠端檔案。')}</div>
       ) : (
         <>
           <div className="path-bar">
-            <button className="icon-btn" title="上一層（Backspace）" onClick={() => go(posix.dirname(cwd))}>
+            <button className="icon-btn" title={tt('上一層（Backspace）')} onClick={() => go(posix.dirname(cwd))}>
               <ArrowUp size={15} />
             </button>
-            <button className="icon-btn" title="家目錄" onClick={() => conn?.homeDir && go(conn.homeDir)}>
+            <button className="icon-btn" title={tt('家目錄')} onClick={() => conn?.homeDir && go(conn.homeDir)}>
               <Home size={15} />
             </button>
             <input
@@ -386,30 +387,30 @@ export function FilesPanel(): React.JSX.Element {
             ))}
           </div>
           <div className="file-actions">
-            <button className="icon-btn" title="上傳檔案" onClick={() => void upload('files')}>
+            <button className="icon-btn" title={tt('上傳檔案')} onClick={() => void upload('files')}>
               <Upload size={15} />
             </button>
-            <button className="icon-btn" title="上傳資料夾" onClick={() => void upload('folder')}>
+            <button className="icon-btn" title={tt('上傳資料夾')} onClick={() => void upload('folder')}>
               <FolderUp size={15} />
             </button>
-            <button className="icon-btn" title="下載選取項目" disabled={!sel.length} onClick={() => void download(sel)}>
+            <button className="icon-btn" title={tt('下載選取項目')} disabled={!sel.length} onClick={() => void download(sel)}>
               <Download size={15} />
             </button>
             <span className="sep" />
-            <button className="icon-btn" title="新增檔案" onClick={() => void newFile()}>
+            <button className="icon-btn" title={tt('新增檔案')} onClick={() => void newFile()}>
               <FilePlus size={15} />
             </button>
-            <button className="icon-btn" title="新增資料夾" onClick={() => void newFolder()}>
+            <button className="icon-btn" title={tt('新增資料夾')} onClick={() => void newFolder()}>
               <FolderPlus size={15} />
             </button>
-            <button className="icon-btn danger" title="刪除選取項目（Del）" disabled={!sel.length} onClick={() => void remove(sel)}>
+            <button className="icon-btn danger" title={tt('刪除選取項目（Del）')} disabled={!sel.length} onClick={() => void remove(sel)}>
               <Trash2 size={15} />
             </button>
             <span className="sep" />
-            <button className="icon-btn" title="在此開啟終端機" onClick={() => connId && openTerminalHere(connId, cwd)}>
+            <button className="icon-btn" title={tt('在此開啟終端機')} onClick={() => connId && openTerminalHere(connId, cwd)}>
               <SquareTerminal size={15} />
             </button>
-            <button className="icon-btn" title="在此啟動 AI 代理" onClick={() => showPanel('agents')}>
+            <button className="icon-btn" title={tt('在此啟動 AI 代理')} onClick={() => showPanel('agents')}>
               <Bot size={15} />
             </button>
             {sudo && <span className="badge badge-root">sudo</span>}
@@ -433,7 +434,7 @@ export function FilesPanel(): React.JSX.Element {
             onDrop={(e) => onDrop(e, cwd)}
           >
             {error && <div className="error-box">{error}</div>}
-            {!error && !loading && visible.length === 0 && <div className="empty">（空資料夾，可拖放檔案到這裡上傳）</div>}
+            {!error && !loading && visible.length === 0 && <div className="empty">{tt('（空資料夾，可拖放檔案到這裡上傳）')}</div>}
             {visible.map((e) => (
               <div
                 key={e.path}
@@ -462,8 +463,8 @@ export function FilesPanel(): React.JSX.Element {
             ))}
           </div>
           <div className="files-footer">
-            {visible.length} 個項目{sel.length ? `，已選取 ${sel.length}` : ''}
-            {running.length > 0 && <span className="spin-text"> ・ 傳輸中 {running.length}</span>}
+            {tt('{length} 個項目{v}', { length: visible.length, v: sel.length ? tt('，已選取 {length}', { length: sel.length }) : '' })}
+            {running.length > 0 && <span className="spin-text"> {tt('・ 傳輸中 {length}', { length: running.length })}</span>}
           </div>
           {recent.length > 0 && (
             <div className="transfers">
@@ -479,12 +480,12 @@ export function FilesPanel(): React.JSX.Element {
                       <span className="t-bar">
                         <span style={{ width: `${t.total ? Math.round((t.bytes / t.total) * 100) : 0}%` }} />
                       </span>
-                      <button className="icon-btn" title="取消（目前檔案傳完後停止）" onClick={() => api.transfer.cancel(t.id)}>
+                      <button className="icon-btn" title={tt('取消（目前檔案傳完後停止）')} onClick={() => api.transfer.cancel(t.id)}>
                         <X size={12} />
                       </button>
                     </>
                   ) : (
-                    <span className="t-status">{t.status === 'done' ? formatSize(t.total) : t.status === 'canceled' ? '已取消' : '失敗'}</span>
+                    <span className="t-status">{t.status === 'done' ? formatSize(t.total) : t.status === 'canceled' ? tt('已取消') : tt('失敗')}</span>
                   )}
                 </div>
               ))}

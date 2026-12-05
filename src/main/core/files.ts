@@ -5,6 +5,7 @@ import type { FileEntry, FileReadResult, FileType } from '@shared/types'
 import type { SshConnection } from './connection'
 import { decodeText, encodeText } from './encoding'
 import { YtError, toYtError } from './errors'
+import { t as tt } from '@shared/i18n'
 
 const S_IFMT = 0o170000
 const S_IFDIR = 0o040000
@@ -53,7 +54,7 @@ export async function listDir(conn: SshConnection, dir: string): Promise<FileEnt
   const s = await conn.sftp()
   const items = await sftpCall<{ filename: string; longname: string; attrs: Stats }[]>(
     (cb) => s.readdir(dir, cb as never),
-    `無法讀取 ${dir}`
+    tt('無法讀取 {dir}', { dir })
   )
   const entries = await Promise.all(
     items
@@ -92,9 +93,9 @@ export async function listDirSudo(conn: SshConnection, dir: string): Promise<Fil
     { timeoutMs: 30000, maxBytes: 50 * 1024 * 1024 }
   )
   if (r.code !== 0) {
-    if (/No such file/i.test(r.stderrText)) throw new YtError('ENOENT', `${dir} 不存在`)
-    if (/printf/i.test(r.stderrText)) throw new YtError('UNSUPPORTED', '遠端 find 不支援 -printf（需要 GNU findutils）')
-    throw new YtError('ERROR', r.stderrText.trim() || `無法列出 ${dir}`)
+    if (/No such file/i.test(r.stderrText)) throw new YtError('ENOENT', tt('{dir} 不存在', { dir }))
+    if (/printf/i.test(r.stderrText)) throw new YtError('UNSUPPORTED', tt('遠端 find 不支援 -printf（需要 GNU findutils）'))
+    throw new YtError('ERROR', r.stderrText.trim() || tt('無法列出 {dir}', { dir }))
   }
   const out: FileEntry[] = []
   for (const rec of r.stdout.toString('utf8').split('\0')) {
@@ -143,26 +144,26 @@ export async function readTextFile(
   if (opts.sudo) {
     const r = await conn.sudoExec(`cat -- ${shq(p)}`, { timeoutMs: 60000, maxBytes: MAX_EDIT_BYTES })
     if (r.code !== 0) {
-      if (/No such file/i.test(r.stderrText)) throw new YtError('ENOENT', `${p} 不存在`)
-      if (/Is a directory/i.test(r.stderrText)) throw new YtError('EISDIR', `${p} 是目錄`)
-      throw new YtError('ERROR', r.stderrText.trim() || '讀取失敗')
+      if (/No such file/i.test(r.stderrText)) throw new YtError('ENOENT', tt('{p} 不存在', { p }))
+      if (/Is a directory/i.test(r.stderrText)) throw new YtError('EISDIR', tt('{p} 是目錄', { p }))
+      throw new YtError('ERROR', r.stderrText.trim() || tt('讀取失敗'))
     }
     buf = r.stdout
   } else {
     const s = await conn.sftp()
     const st = await sftpStat(s, p)
-    if (typeOfMode(st.mode) === 'dir') throw new YtError('EISDIR', `${p} 是目錄`)
+    if (typeOfMode(st.mode) === 'dir') throw new YtError('EISDIR', tt('{p} 是目錄', { p }))
     if (st.size > MAX_EDIT_BYTES && !opts.force)
-      throw new YtError('TOO_LARGE', `檔案太大（${Math.round(st.size / 1048576)} MB），請改用下載`)
+      throw new YtError('TOO_LARGE', tt('檔案太大（{Math} MB），請改用下載', { Math: Math.round(st.size / 1048576) }))
     mtime = (st.mtime || 0) * 1000
-    buf = await sftpCall<Buffer>((cb) => s.readFile(p, cb as never), `讀取 ${posix.basename(p)} 失敗`)
+    buf = await sftpCall<Buffer>((cb) => s.readFile(p, cb as never), tt('讀取 {posix} 失敗', { posix: posix.basename(p) }))
   }
   try {
     const { text, encoding } = decodeText(buf, opts.fallbackEncoding)
     return { content: text, encoding, size: buf.length, mtime, sudo: !!opts.sudo }
   } catch (e) {
     if ((e as { code?: string }).code === 'BINARY')
-      throw new YtError('BINARY', '這看起來是二進位檔，無法以文字編輯器開啟，請改用下載')
+      throw new YtError('BINARY', tt('這看起來是二進位檔，無法以文字編輯器開啟，請改用下載'))
     throw e
   }
 }
@@ -175,16 +176,16 @@ export async function writeBuffer(conn: SshConnection, p: string, buf: Buffer, s
   const s = await conn.sftp()
   if (!sudo) {
     const opts = mode === undefined ? undefined : { mode }
-    await sftpCall<void>((cb) => (opts ? s.writeFile(p, buf, opts as never, cb as never) : s.writeFile(p, buf, cb as never)), `寫入 ${posix.basename(p)} 失敗`)
+    await sftpCall<void>((cb) => (opts ? s.writeFile(p, buf, opts as never, cb as never) : s.writeFile(p, buf, cb as never)), tt('寫入 {posix} 失敗', { posix: posix.basename(p) }))
     return
   }
   // sudo：先以一般身分寫到 /tmp，再以 root 用 cat 覆寫目標（保留目標檔原本的擁有者與權限）
   const tmp = tmpName()
   // wx = O_CREAT|O_EXCL：檔案已存在（例如被他人搶先建立或換成符號連結）就失敗，不會寫進別人的檔案
-  await sftpCall<void>((cb) => s.writeFile(tmp, buf, { mode: 0o600, flag: 'wx' } as never, cb as never), '寫入暫存檔失敗')
+  await sftpCall<void>((cb) => s.writeFile(tmp, buf, { mode: 0o600, flag: 'wx' } as never, cb as never), tt('寫入暫存檔失敗'))
   try {
     const r = await conn.sudoExec(`cat -- ${shq(tmp)} > ${shq(p)}`, { timeoutMs: 60000 })
-    if (r.code !== 0) throw new YtError('ERROR', r.stderrText.trim() || '以 sudo 寫入失敗')
+    if (r.code !== 0) throw new YtError('ERROR', r.stderrText.trim() || tt('以 sudo 寫入失敗'))
   } finally {
     await sftpCall<void>((cb) => s.unlink(tmp, cb as never)).catch(() => undefined)
   }
@@ -219,24 +220,24 @@ async function runChecked(conn: SshConnection, cmd: string, sudo: boolean, ctx: 
 }
 
 export async function makeDir(conn: SshConnection, p: string, sudo = false): Promise<void> {
-  if (sudo) return runChecked(conn, `mkdir -p -- ${shq(p)}`, true, '建立資料夾失敗')
+  if (sudo) return runChecked(conn, `mkdir -p -- ${shq(p)}`, true, tt('建立資料夾失敗'))
   const s = await conn.sftp()
-  if (await exists(s, p)) throw new YtError('EEXIST', `${posix.basename(p)} 已經存在`)
-  await sftpCall<void>((cb) => s.mkdir(p, cb as never), '建立資料夾失敗')
+  if (await exists(s, p)) throw new YtError('EEXIST', tt('{posix} 已經存在', { posix: posix.basename(p) }))
+  await sftpCall<void>((cb) => s.mkdir(p, cb as never), tt('建立資料夾失敗'))
 }
 
 export async function createFile(conn: SshConnection, p: string, sudo = false): Promise<void> {
-  if (sudo) return runChecked(conn, `set -C; : > ${shq(p)}`, true, '建立檔案失敗')
+  if (sudo) return runChecked(conn, `set -C; : > ${shq(p)}`, true, tt('建立檔案失敗'))
   const s = await conn.sftp()
-  if (await exists(s, p)) throw new YtError('EEXIST', `${posix.basename(p)} 已經存在`)
-  await sftpCall<void>((cb) => s.writeFile(p, Buffer.alloc(0), cb as never), '建立檔案失敗')
+  if (await exists(s, p)) throw new YtError('EEXIST', tt('{posix} 已經存在', { posix: posix.basename(p) }))
+  await sftpCall<void>((cb) => s.writeFile(p, Buffer.alloc(0), cb as never), tt('建立檔案失敗'))
 }
 
 export async function renamePath(conn: SshConnection, from: string, to: string, sudo = false): Promise<void> {
-  if (sudo) return runChecked(conn, `mv -n -- ${shq(from)} ${shq(to)}`, true, '重新命名失敗')
+  if (sudo) return runChecked(conn, `mv -n -- ${shq(from)} ${shq(to)}`, true, tt('重新命名失敗'))
   const s = await conn.sftp()
-  if (await exists(s, to)) throw new YtError('EEXIST', `${posix.basename(to)} 已經存在`)
-  await sftpCall<void>((cb) => s.rename(from, to, cb as never), '重新命名失敗')
+  if (await exists(s, to)) throw new YtError('EEXIST', tt('{posix} 已經存在', { posix: posix.basename(to) }))
+  await sftpCall<void>((cb) => s.rename(from, to, cb as never), tt('重新命名失敗'))
 }
 
 const PROTECTED = new Set([
@@ -250,10 +251,10 @@ export async function removePaths(conn: SshConnection, paths: string[], sudo = f
   for (const raw of paths) {
     const p = posix.normalize(raw)
     if (!p.startsWith('/') || PROTECTED.has(p) || p === conn.homeDir)
-      throw new YtError('PROTECTED', `為了安全，不允許刪除 ${p}`)
+      throw new YtError('PROTECTED', tt('為了安全，不允許刪除 {p}', { p }))
   }
   const cmd = `rm -rf -- ${paths.map((p) => shq(posix.normalize(p))).join(' ')}`
-  await runChecked(conn, cmd, sudo, '刪除失敗')
+  await runChecked(conn, cmd, sudo, tt('刪除失敗'))
 }
 
 export async function chmodPath(
@@ -264,9 +265,9 @@ export async function chmodPath(
 ): Promise<void> {
   const m = (mode & 0o7777).toString(8)
   if (opts.sudo || opts.recursive)
-    return runChecked(conn, `chmod ${opts.recursive ? '-R ' : ''}${m} -- ${shq(p)}`, !!opts.sudo, '變更權限失敗')
+    return runChecked(conn, `chmod ${opts.recursive ? '-R ' : ''}${m} -- ${shq(p)}`, !!opts.sudo, tt('變更權限失敗'))
   const s = await conn.sftp()
-  await sftpCall<void>((cb) => s.chmod(p, mode & 0o7777, cb as never), '變更權限失敗')
+  await sftpCall<void>((cb) => s.chmod(p, mode & 0o7777, cb as never), tt('變更權限失敗'))
 }
 
 export async function chownPath(
@@ -275,8 +276,8 @@ export async function chownPath(
   owner: string,
   opts: { recursive?: boolean } = {}
 ): Promise<void> {
-  if (!/^[A-Za-z0-9._-]+(:[A-Za-z0-9._-]*)?$/.test(owner)) throw new YtError('INVALID', '擁有者格式不正確（例：user 或 user:group）')
-  return runChecked(conn, `chown ${opts.recursive ? '-R ' : ''}${owner} -- ${shq(p)}`, true, '變更擁有者失敗')
+  if (!/^[A-Za-z0-9._-]+(:[A-Za-z0-9._-]*)?$/.test(owner)) throw new YtError('INVALID', tt('擁有者格式不正確（例：user 或 user:group）'))
+  return runChecked(conn, `chown ${opts.recursive ? '-R ' : ''}${owner} -- ${shq(p)}`, true, tt('變更擁有者失敗'))
 }
 
 /** 上傳剪貼簿圖片等小型資料到遠端 ~/.cache/yuntechtty/paste/，回傳絕對路徑 */

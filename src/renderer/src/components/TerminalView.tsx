@@ -39,6 +39,7 @@ import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
 import { Composer } from './Composer'
 import { X11NoticeBar } from './X11Panel'
+import { t as tt } from '@shared/i18n'
 
 const SHIFT_ENTER: Record<string, string> = { 'esc-cr': '\x1b\r', lf: '\n', cr: '\r' }
 
@@ -86,10 +87,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       const p = await api.agents.pasteClipboardImage(tabRef.current.connId)
       if (p) {
         safePaste(term, p + ' ')
-        toast('已上傳剪貼簿圖片並貼上遠端路徑', 'success')
+        toast(tt('已上傳剪貼簿圖片並貼上遠端路徑'), 'success')
       }
     } catch (e) {
-      toastError(e, '貼上失敗')
+      toastError(e, tt('貼上失敗'))
     }
   }
 
@@ -120,7 +121,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         activate: (e, uri) => {
           if (!/^https?:\/\//i.test(uri)) return
           if (e.ctrlKey || e.metaKey) void api.app.openExternal(uri)
-          else toast(`按住 Ctrl（macOS 為 ⌘）再點擊即可開啟：${uri}`, 'info')
+          else toast(tt('按住 Ctrl（macOS 為 ⌘）再點擊即可開啟：{uri}', { uri }), 'info')
         }
       }
     })
@@ -133,7 +134,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     term.loadAddon(
       new WebLinksAddon((e, uri) => {
         if (e.ctrlKey || e.metaKey) void api.app.openExternal(uri)
-        else toast('按住 Ctrl（macOS 為 ⌘）再點擊即可開啟連結', 'info')
+        else toast(tt('按住 Ctrl（macOS 為 ⌘）再點擊即可開啟連結'), 'info')
       })
     )
     term.open(hostRef.current!)
@@ -228,8 +229,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       exit: (info) => {
         const msg =
           info.reason === 'disconnected'
-            ? '\r\n\x1b[33m[連線已中斷] 按 Enter 或 R 重新連線\x1b[0m\r\n'
-            : `\r\n\x1b[90m[工作階段已結束${info.code != null ? `，結束代碼 ${info.code}` : ''}] 按 Enter 開啟新的 shell\x1b[0m\r\n`
+            ? tt('\r\n\u001b[33m[連線已中斷] 按 Enter 或 R 重新連線\u001b[0m\r\n')
+            : tt('\r\n\u001b[90m[工作階段已結束{v}] 按 Enter 開啟新的 shell\u001b[0m\r\n', { v: info.code != null ? tt('，結束代碼 {code}', { code: info.code }) : '' })
         term.write(msg)
       }
     })
@@ -249,7 +250,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (term.hasSelection()) {
         copySelection()
         term.clearSelection()
-        toast('已複製選取內容', 'success')
+        toast(tt('已複製選取內容'), 'success')
       } else void paste()
     }
     el.addEventListener('contextmenu', onContext)
@@ -348,7 +349,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     } catch {
       /* ignore */
     }
-    if (tab.generation > 0) term.write('\r\n\x1b[36m[重新連線中…]\x1b[0m\r\n')
+    if (tab.generation > 0) term.write(tt('\r\n\u001b[36m[重新連線中…]\u001b[0m\r\n'))
     api.term
       .open(tab.connId, tab.id, {
         cols: term.cols,
@@ -361,7 +362,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       })
       .catch((e) => {
         const msg = String((e as Error).message).replace(/^.*?\[\w+\]\s*/, '')
-        term.write(`\r\n\x1b[31m無法開啟終端機：${msg}\x1b[0m\r\n\x1b[90m按 Enter 重試\x1b[0m\r\n`)
+        term.write(tt('\r\n\u001b[31m無法開啟終端機：{msg}\u001b[0m\r\n\u001b[90m按 Enter 重試\u001b[0m\r\n', { msg }))
         updateTerm(tab.id, { status: 'error', error: msg })
       })
     return () => {
@@ -373,7 +374,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     if (!searchText) return
     const opts = { caseSensitive: false, decorations: { matchOverviewRuler: '#e8c46b', activeMatchColorOverviewRuler: '#2dd4bf', matchBackground: '#e8c46b55', activeMatchBackground: '#2dd4bf88' } }
     const ok = dir === 1 ? searchRef.current?.findNext(searchText, opts) : searchRef.current?.findPrevious(searchText, opts)
-    if (!ok) toast('找不到符合的文字', 'info')
+    if (!ok) toast(tt('找不到符合的文字'), 'info')
   }
 
   const fill = async (kind: 'sudo' | 'password'): Promise<void> => {
@@ -403,44 +404,44 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
             <Bot size={12} /> {agent.name}
           </span>
         )}
-        {tab.tmuxSession && <span className="badge" title="斷線後可重新接回">tmux: {tab.tmuxSession}</span>}
+        {tab.tmuxSession && <span className="badge" title={tt('斷線後可重新接回')}>tmux: {tab.tmuxSession}</span>}
         <span className="spacer" />
         {offline && (
           <button className="btn btn-sm btn-primary" onClick={() => reopenTerminal(tab.id)}>
-            <RefreshCw size={13} /> {tab.status === 'closed' ? '開啟新的 shell' : '重新連線'}
+            <RefreshCw size={13} /> {tab.status === 'closed' ? tt('開啟新的 shell') : tt('重新連線')}
           </button>
         )}
-        <button className="icon-btn" title="指令助手：用中文查詢 Linux／Python 指令（Ctrl+5）" onClick={() => showPanel('commands')}>
+        <button className="icon-btn" title={tt('指令助手：用中文查詢 Linux／Python 指令（Ctrl+5）')} onClick={() => showPanel('commands')}>
           <Lightbulb size={15} />
         </button>
         <button
           className={`icon-btn ${tab.aiOpen ? 'on' : ''}`}
-          title="AI 助理：自動翻譯回覆為繁體中文、AI 摘要"
+          title={tt('AI 助理：自動翻譯回覆為繁體中文、AI 摘要')}
           onClick={() => updateTerm(tab.id, { aiOpen: !tab.aiOpen })}
         >
           <Sparkles size={15} />
         </button>
         <button
           className={`icon-btn ${tab.composerOpen ? 'on' : ''}`}
-          title="AI 輸入框（適合輸入中文與多行指令）"
+          title={tt('AI 輸入框（適合輸入中文與多行指令）')}
           onClick={() => updateTerm(tab.id, { composerOpen: !tab.composerOpen })}
         >
           <MessageSquareText size={15} />
         </button>
-        <button className="icon-btn" title="填入 sudo 密碼" onClick={() => fill('sudo')} disabled={tab.status !== 'open'}>
+        <button className="icon-btn" title={tt('填入 sudo 密碼')} onClick={() => fill('sudo')} disabled={tab.status !== 'open'}>
           <KeyRound size={15} />
         </button>
-        <button className="icon-btn" title={`搜尋（${isMac ? '⌘' : 'Ctrl'}+Shift+F）`} onClick={() => setSearchOpen((v) => !v)}>
+        <button className="icon-btn" title={tt('搜尋（{v}+Shift+F）', { v: isMac ? '⌘' : 'Ctrl' })} onClick={() => setSearchOpen((v) => !v)}>
           <Search size={15} />
         </button>
-        <button className="icon-btn" title="複製選取內容" onClick={() => copySelection() && toast('已複製', 'success')}>
+        <button className="icon-btn" title={tt('複製選取內容')} onClick={() => copySelection() && toast(tt('已複製'), 'success')}>
           <Copy size={15} />
         </button>
-        <button className="icon-btn" title="縮小字體" onClick={() => setFontSize((f) => Math.max(8, f - 1))}>
+        <button className="icon-btn" title={tt('縮小字體')} onClick={() => setFontSize((f) => Math.max(8, f - 1))}>
           <Minus size={15} />
         </button>
         <span className="font-size">{fontSize}</span>
-        <button className="icon-btn" title="放大字體" onClick={() => setFontSize((f) => Math.min(32, f + 1))}>
+        <button className="icon-btn" title={tt('放大字體')} onClick={() => setFontSize((f) => Math.min(32, f + 1))}>
           <Plus size={15} />
         </button>
       </div>
@@ -448,17 +449,17 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       {tab.prompt && tab.status === 'open' && (
         <div className="prompt-bar">
           <KeyRound size={15} />
-          <span>{tab.prompt === 'sudo' ? '偵測到 sudo 密碼提示' : '偵測到密碼提示'}</span>
+          <span>{tab.prompt === 'sudo' ? tt('偵測到 sudo 密碼提示') : tt('偵測到密碼提示')}</span>
           <button className="btn btn-sm btn-primary" onClick={() => fill(tab.prompt === 'sudo' ? 'sudo' : 'password')}>
-            {tab.prompt === 'sudo' ? '填入 sudo 密碼' : '輸入密碼…'}
+            {tab.prompt === 'sudo' ? tt('填入 sudo 密碼') : tt('輸入密碼…')}
           </button>
           {tab.prompt === 'password' && (
             <button className="btn btn-sm" onClick={() => fill('sudo')}>
-              當作 sudo 密碼填入
+              {tt('當作 sudo 密碼填入')}
             </button>
           )}
           <span className="spacer" />
-          <button className="icon-btn" title="略過" onClick={() => updateTerm(tab.id, { prompt: null })}>
+          <button className="icon-btn" title={tt('略過')} onClick={() => updateTerm(tab.id, { prompt: null })}>
             <X size={14} />
           </button>
         </div>
@@ -472,7 +473,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           <input
             autoFocus
             value={searchText}
-            placeholder="搜尋終端機內容…"
+            placeholder={tt('搜尋終端機內容…')}
             onChange={(e) => setSearchText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') doSearch(e.shiftKey ? -1 : 1)
@@ -483,10 +484,10 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
               }
             }}
           />
-          <button className="icon-btn" title="上一個" onClick={() => doSearch(-1)}>
+          <button className="icon-btn" title={tt('上一個')} onClick={() => doSearch(-1)}>
             <ChevronUp size={14} />
           </button>
-          <button className="icon-btn" title="下一個" onClick={() => doSearch(1)}>
+          <button className="icon-btn" title={tt('下一個')} onClick={() => doSearch(1)}>
             <ChevronDown size={14} />
           </button>
           <button
@@ -528,7 +529,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
           send={(text) => {
             const term = termRef.current
             if (!term || tab.status !== 'open') {
-              toast('終端機未連線', 'warn')
+              toast(tt('終端機未連線'), 'warn')
               return false
             }
             if (text) safePaste(term, text)

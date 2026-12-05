@@ -1,3 +1,4 @@
+import type { LangSetting } from './i18n'
 // 主程序與介面共用的型別定義
 
 export type AuthMethod = 'auto' | 'password' | 'key' | 'agent'
@@ -392,6 +393,8 @@ export interface TranscriptRead {
 }
 
 export interface Settings {
+  /** 介面語言；auto 依作業系統語言 */
+  lang: LangSetting
   theme: 'dark' | 'light'
   termFontFamily: string
   termFontSize: number

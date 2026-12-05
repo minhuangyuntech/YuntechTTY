@@ -19,6 +19,7 @@
 | **AI 翻譯與摘要** | 在終端機旁開啟「AI 助理」，**自動把代理的英文回覆翻成繁體中文**，也能翻譯選取的文字，或一鍵產生**工作階段摘要**（目標、已完成、目前狀態、待辦、需注意事項）。直接讀取 Claude Code、Codex、pi 的工作階段紀錄，取得乾淨的回覆文字。在設定填入 **API Key** 即可使用（Anthropic Claude、**OpenRouter**，或 OpenAI 相容的 OpenAI、Gemini、Ollama），可**測試連線**並從**下拉選單選擇模型**；也可改用遠端已登入的 `claude -p` |
 | **指令助手** | 左側新增「指令助手」面板（Ctrl+5），分 Linux／Python 兩種模式。**建議**：用中文描述需求，AI 依遠端環境（作業系統、Python 版本、可用工具）產生 1～3 個指令，附逐項說明與風險等級。**解釋**：說明指令或程式碼，或一鍵分析終端機最近的錯誤。**文件**：直接查詢遠端主機的 man、`--help`、pydoc，並可請 AI 整理成中文重點。**速查**：常用指令表，離線也能用。指令可「插入」終端機（不執行）或「執行」；危險指令會先跳出確認 |
 | **連接埠轉送** | 本機 → 遠端（`ssh -L`），可儲存到連線設定並自動啟動；用來在本機瀏覽器開啟遠端 dev server，或完成 Codex 的 1455 埠登入 |
+| **介面語言** | 支援**繁體中文、简体中文、日本語、English**，在「設定 → 外觀 → 語言」切換，立即生效、不必重新啟動；預設「跟隨系統」。AI 翻譯、摘要與指令助手的回覆也會改用所選語言 |
 | **X11 轉送** | 遠端的圖形程式（gedit、MATLAB、RStudio、Spyder、xclock…）**直接顯示在本機桌面**，與 `ssh -X`、PuTTY 的 X11 forwarding 相同。可在連線設定開啟，讓終端機自動帶 `DISPLAY`；也能在「工具」面板直接啟動圖形程式並停止。Windows 可自動啟動 VcXsrv／Xming，macOS 可自動開啟 XQuartz。內建「診斷」逐項檢查本機 X 伺服器、遠端 sshd 與 xauth |
 
 <p>
@@ -82,9 +83,14 @@ npm run dist:win
 
 PowerShell 請改用 `$env:ELECTRON_MIRROR="…"` 的寫法。`npm install` 時若 Electron 下載失敗，再執行一次 `start.bat` 即可補下載。
 
-GitHub Actions（`.github/workflows/build.yml`）會在每次 push 與推送 `v*` 標籤時，先跑型別檢查、整合測試與 E2E，再同時打包三個平台的安裝檔，可在 Actions 頁面下載。
+GitHub Actions（`.github/workflows/build.yml`）會在每次 push、推送 `v*` 標籤，或在 Actions 頁面按「Run workflow」時執行：
 
-> 安裝檔沒有程式碼簽章。Windows 首次執行若出現 SmartScreen，請點「其他資訊 → 仍要執行」；macOS 請在 Finder 中按右鍵 → 打開。
+- **check**：型別檢查、單元測試、建置。通過後就在 Windows、macOS、Linux 三台機器上同時**打包**，成品在該次執行頁面最下方的 Artifacts（`YuntechTTY-Windows`、`YuntechTTY-macOS`、`YuntechTTY-Linux`），需登入 GitHub 才能下載。
+- **integration**：建立測試用 sshd，跑 SSH 整合測試與 E2E。它與打包分開，失敗時仍會產生安裝檔，但整次執行會標示為失敗。
+
+macOS 版有兩個 .dmg：Apple 晶片（M1 以後）選 `arm64`，Intel Mac 選 `x64`。
+
+> 安裝檔沒有程式碼簽章，也未經 Apple 公證。Windows 首次執行若出現 SmartScreen，請點「其他資訊 → 仍要執行」。macOS 第一次開啟會被擋下：按「完成」後到「系統設定 → 隱私權與安全性」，在下方按「強制打開」；或在終端機執行 `xattr -dr com.apple.quarantine /Applications/YuntechTTY.app`。
 
 ## 使用說明
 
@@ -266,21 +272,25 @@ git pull
 ```
 src/
   shared/    主程序與介面共用：型別、IPC API、shell 引號工具、內建代理定義
+    i18n.ts   介面語言：t('繁體中文原文') 依目前語言查 locales/（zh-CN、ja、en）
   main/      Electron 主程序
     core/    不依賴 Electron 的核心（SSH 連線、終端機、SFTP、sudo、轉送、代理偵測），可直接用 Node 測試
     store.ts  設定與加密儲存；prompts.ts 主程序 → 介面對話框；ipc.ts IPC 處理
   preload/   contextBridge API
   renderer/  React 介面（zustand 狀態、xterm.js、Monaco）
 tests/       整合測試（vitest）、E2E（Playwright 驅動 Electron）、測試 sshd 建置腳本
-scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）
+scripts/     start.mjs（start.bat／start.sh 的啟動邏輯）、i18n.mjs（檢查翻譯是否齊全）
 ```
 
 ```bash
 npm run typecheck
 bash tests/setup-test-sshd.sh                                   # 建立本機測試 sshd（Linux，需要 sudo）
-YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 72 項測試（含資安測試、X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷與遠端文件查詢）
+YT_TEST_SSH=1 YT_TEST_KBD_PORT=2223 npm test                    # 77 項測試（含資安測試、X11 轉送、AI API、模型清單與連線測試、設定遷移、紀錄解析、指令風險判斷、遠端文件查詢與多語系）
+node scripts/i18n.mjs                                           # 檢查每條介面文字在 zh-CN、ja、en 都有翻譯、參數一致
 npm run build && xvfb-run -a npm run test:e2e                   # 完整 E2E，截圖輸出到 test-results/
 ```
+
+新增或修改介面文字時，請用 `t('繁體中文原文')`（模組層的常數用 `tk()`，顯示時再 `t()`），再到 `src/shared/locales/` 的三個檔案補上譯文，最後執行 `node scripts/i18n.mjs` 確認沒有缺漏。
 
 詳細架構請見 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

@@ -23,6 +23,7 @@ import {
   showPanel,
   useStore
 } from './store'
+import { t as tt } from '@shared/i18n'
 
 function SidePanel(): React.JSX.Element | null {
   const panel = useStore((s) => s.panel)
@@ -90,6 +91,8 @@ function handleMenu(action: string): void {
 export function App(): React.JSX.Element {
   const ready = useStore((s) => s.ready)
   const theme = useStore((s) => s.settings.theme)
+  // 切換語言時整個介面重新繪製（各元件以 t() 取字串，不需重新開啟分頁）
+  useStore((s) => s.settings.lang)
 
   useEffect(() => {
     void init()
@@ -141,7 +144,7 @@ export function App(): React.JSX.Element {
     document.documentElement.dataset.theme = theme
   }, [theme])
 
-  if (!ready) return <div className="loading">YuntechTTY 啟動中…</div>
+  if (!ready) return <div className="loading">{tt('YuntechTTY 啟動中…')}</div>
   return (
     <div className="app">
       <div className="main-row">

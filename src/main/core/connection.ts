@@ -18,9 +18,10 @@ import type { AuthMethod, ConnStatus, HostKeyDecision, SecretAnswer, X11Settings
 import { YtError, toYtError } from './errors'
 import { checkOpenSshKnownHosts, fingerprintOf, keyTypeOf } from './hostkeys'
 import { X11Forwarder } from './x11'
+import { t as tt, tk } from '@shared/i18n'
 
 export const X11_REFUSED_MSG =
-  '伺服器拒絕 X11 轉送：遠端 sshd 沒有開啟 X11Forwarding，或沒有安裝 xauth（可在「工具 → X11 圖形程式 → 診斷」檢查）'
+  tk('伺服器拒絕 X11 轉送：遠端 sshd 沒有開啟 X11Forwarding，或沒有安裝 xauth（可在「工具 → X11 圖形程式 → 診斷」檢查）')
 
 export interface UiBridge {
   verifyHostKey(info: {
@@ -151,7 +152,7 @@ function tcpConnect(host: string, port: number, ms: number): Promise<net.Socket>
     const s = net.connect({ host, port })
     const t = setTimeout(() => {
       s.destroy()
-      reject(new YtError('TIMEOUT', `連線到 ${host}:${port} 逾時`))
+      reject(new YtError('TIMEOUT', tt('連線到 {host}:{port} 逾時', { host, port })))
     }, ms)
     s.once('connect', () => {
       clearTimeout(t)
@@ -242,7 +243,7 @@ export class SshConnection extends EventEmitter {
           if (!ready) reject(err)
         })
         client.on('close', () => {
-          if (!ready) reject(lastErr ?? new YtError('CLOSED', '連線在完成驗證前被關閉'))
+          if (!ready) reject(lastErr ?? new YtError('CLOSED', tt('連線在完成驗證前被關閉')))
           else this.handleClose(lastErr)
         })
         // 只有要求過 X11 的 channel 才會收到回連（ssh2 會自動拒絕其他的）
@@ -263,10 +264,10 @@ export class SshConnection extends EventEmitter {
       this.setStatus('connected')
     } catch (e) {
       const err = this.canceled
-        ? new YtError('CANCELED', '已取消連線')
+        ? new YtError('CANCELED', tt('已取消連線'))
         : this.hostRejected
-          ? new YtError('HOSTKEY', '已拒絕主機金鑰，連線中止')
-          : toYtError(e, '連線失敗')
+          ? new YtError('HOSTKEY', tt('已拒絕主機金鑰，連線中止'))
+          : toYtError(e, tt('連線失敗'))
       this.cleanup()
       this.setStatus('error', err.message.replace(/^\[\w+\]\s*/, ''))
       throw err
@@ -433,11 +434,11 @@ export class SshConnection extends EventEmitter {
     const p = this.params
     if (tryIndex === 0 && p.password) return p.password
     const ans = await this.hooks.ui.askSecret({
-      title: '登入密碼',
-      message: `${p.username}@${p.host} 的密碼`,
+      title: tt('登入密碼'),
+      message: tt('{username}@{host} 的密碼', { username: p.username, host: p.host }),
       allowRemember: true,
-      rememberLabel: '記住密碼（以作業系統金鑰加密儲存）',
-      error: tryIndex > 0 ? '密碼錯誤或驗證失敗，請再試一次' : undefined
+      rememberLabel: tt('記住密碼（以作業系統金鑰加密儲存）'),
+      error: tryIndex > 0 ? tt('密碼錯誤或驗證失敗，請再試一次') : undefined
     })
     if (!ans) return null
     this.pendingPasswordRemember = ans.remember
@@ -449,14 +450,14 @@ export class SshConnection extends EventEmitter {
     try {
       data = await fs.promises.readFile(file)
     } catch (e) {
-      if (explicit) throw new YtError('BADKEY', `無法讀取私鑰檔 ${file}：${(e as Error).message}`)
+      if (explicit) throw new YtError('BADKEY', tt('無法讀取私鑰檔 {file}：{message}', { file, message: (e as Error).message }))
       return null
     }
     if (data.toString('latin1', 0, 40).startsWith('PuTTY-User-Key-File-3')) {
       if (explicit)
         throw new YtError(
           'PPK3',
-          'PuTTY PPK v3 格式金鑰不支援。請用 PuTTYgen 開啟後選「Conversions → Export OpenSSH key」另存再使用。'
+          tt('PuTTY PPK v3 格式金鑰不支援。請用 PuTTYgen 開啟後選「Conversions → Export OpenSSH key」另存再使用。')
         )
       return null
     }
@@ -468,11 +469,11 @@ export class SshConnection extends EventEmitter {
       }
       if (/encrypt|passphrase|decrypt|bad/i.test(parsed.message)) {
         const ans = await this.hooks.ui.askSecret({
-          title: '私鑰密碼片語',
-          message: `請輸入私鑰 ${path.basename(file)} 的密碼片語`,
+          title: tt('私鑰密碼片語'),
+          message: tt('請輸入私鑰 {path} 的密碼片語', { path: path.basename(file) }),
           allowRemember: explicit,
-          rememberLabel: '記住密碼片語（加密儲存）',
-          error: t > 0 || passphrase ? '密碼片語錯誤' : undefined
+          rememberLabel: tt('記住密碼片語（加密儲存）'),
+          error: t > 0 || passphrase ? tt('密碼片語錯誤') : undefined
         })
         if (!ans) return null
         passphrase = ans.value
@@ -480,7 +481,7 @@ export class SshConnection extends EventEmitter {
         if (ok && ans.remember) this.hooks.remember?.('passphrase', passphrase)
         continue
       }
-      if (explicit) throw new YtError('BADKEY', `無法解析私鑰：${parsed.message}`)
+      if (explicit) throw new YtError('BADKEY', tt('無法解析私鑰：{message}', { message: parsed.message }))
       return null
     }
     return null
@@ -506,7 +507,7 @@ export class SshConnection extends EventEmitter {
         }
         this.hooks.ui
           .askKbdInt({
-            title: name || `${this.params.username}@${this.params.host} 驗證`,
+            title: name || tt('{username}@{host} 驗證', { username: this.params.username, host: this.params.host }),
             instructions: instructions || '',
             prompts: prompts.map((x) => ({ prompt: x.prompt, echo: !!x.echo }))
           })
@@ -558,7 +559,7 @@ export class SshConnection extends EventEmitter {
     if (!this.client || this.status !== 'connected') {
       // connect() 中、ready 之後尚未設成 connected 時也允許
       if (this.client && this.status === 'connecting') return this.client
-      throw new YtError('NOTCONNECTED', '尚未連線或連線已中斷')
+      throw new YtError('NOTCONNECTED', tt('尚未連線或連線已中斷'))
     }
     return this.client
   }
@@ -584,7 +585,7 @@ export class SshConnection extends EventEmitter {
       try {
         return { ch: await open(true), x11: true }
       } catch (e) {
-        if (!/X11/i.test((e as Error).message)) throw toYtError(e, '無法開啟終端機')
+        if (!/X11/i.test((e as Error).message)) throw toYtError(e, tt('無法開啟終端機'))
         // 伺服器不允許 X11：照樣開終端機，並在介面提示原因
         this.markX11Refused()
       }
@@ -592,7 +593,7 @@ export class SshConnection extends EventEmitter {
     try {
       return { ch: await open(false), x11: false }
     } catch (e) {
-      throw toYtError(e, '無法開啟終端機')
+      throw toYtError(e, tt('無法開啟終端機'))
     }
   }
 
@@ -605,14 +606,14 @@ export class SshConnection extends EventEmitter {
 
   private markX11Refused(): void {
     this.x11Refused = true
-    this.x11.setError(X11_REFUSED_MSG)
+    this.x11.setError(tt(X11_REFUSED_MSG))
   }
 
   forwardOut(dstHost: string, dstPort: number, srcHost = '127.0.0.1', srcPort = 0): Promise<ClientChannel> {
     const c = this.requireClient()
     return new Promise((resolve, reject) => {
       c.forwardOut(srcHost, srcPort, dstHost, dstPort, (err, ch) =>
-        err ? reject(toYtError(err, `無法轉送到 ${dstHost}:${dstPort}`)) : resolve(ch)
+        err ? reject(toYtError(err, tt('無法轉送到 {dstHost}:{dstPort}', { dstHost, dstPort }))) : resolve(ch)
       )
     })
   }
@@ -624,7 +625,7 @@ export class SshConnection extends EventEmitter {
         c.sftp((err, s) => {
           if (err) {
             this.sftpP = null
-            return reject(toYtError(err, '無法開啟 SFTP'))
+            return reject(toYtError(err, tt('無法開啟 SFTP')))
           }
           s.on('close', () => {
             if (this.sftpP === p) this.sftpP = null
@@ -651,9 +652,9 @@ export class SshConnection extends EventEmitter {
           if (!err) return resolve(s)
           if (opts.x11 && /X11/i.test(err.message)) {
             this.markX11Refused()
-            return reject(new YtError('X11_REFUSED', X11_REFUSED_MSG))
+            return reject(new YtError('X11_REFUSED', tt(X11_REFUSED_MSG)))
           }
-          reject(toYtError(err, '無法執行指令'))
+          reject(toYtError(err, tt('無法執行指令')))
         }
         if (opts.x11) client.exec(command, { x11: this.x11.requestOptions() } as never, cb)
         else client.exec(command, cb)
@@ -672,7 +673,7 @@ export class SshConnection extends EventEmitter {
               if (done) return
               done = true
               ch.close()
-              reject(new YtError('TIMEOUT', '遠端指令執行逾時'))
+              reject(new YtError('TIMEOUT', tt('遠端指令執行逾時')))
             }, opts.timeoutMs)
           : null
         ch.on('exit', (code: number | null, signal?: string) => {
@@ -687,7 +688,7 @@ export class SshConnection extends EventEmitter {
             if (opts.maxBytes && outLen > opts.maxBytes && !done) {
               done = true
               ch.close()
-              reject(new YtError('TOO_LARGE', '輸出超過大小上限'))
+              reject(new YtError('TOO_LARGE', tt('輸出超過大小上限')))
             }
           }
         })
@@ -726,11 +727,11 @@ export class SshConnection extends EventEmitter {
     if (p.sudoPassword && !this.sudoFailedSaved) return p.sudoPassword
     if (p.sudoUseLoginPassword && this.loginPassword && !this.sudoFailedLogin) return this.loginPassword
     const ans = await this.hooks.ui.askSecret({
-      title: 'sudo 密碼',
-      message: `請輸入 ${p.username}@${p.host} 的 sudo 密碼`,
+      title: tt('sudo 密碼'),
+      message: tt('請輸入 {username}@{host} 的 sudo 密碼', { username: p.username, host: p.host }),
       allowRemember: true,
-      rememberLabel: '儲存 sudo 密碼（以作業系統金鑰加密）',
-      error: this.sudoLastFailed ? '先前的 sudo 密碼不正確，請重新輸入' : undefined
+      rememberLabel: tt('儲存 sudo 密碼（以作業系統金鑰加密）'),
+      error: this.sudoLastFailed ? tt('先前的 sudo 密碼不正確，請重新輸入') : undefined
     })
     if (!ans) return null
     this.sudoRememberValue = ans.remember ? ans.value : undefined
@@ -844,15 +845,15 @@ export class SshConnection extends EventEmitter {
       }
     })
     flushErr(true)
-    if (canceled) throw new YtError('CANCELED', '已取消 sudo 操作')
+    if (canceled) throw new YtError('CANCELED', tt('已取消 sudo 操作'))
     if (/incorrect password attempt|密碼嘗試錯誤|次錯誤的密碼/i.test(errText)) {
       if (lastPw !== undefined) this.reportSudo(lastPw, false)
-      throw new YtError('BADPASS', 'sudo 密碼錯誤')
+      throw new YtError('BADPASS', tt('sudo 密碼錯誤'))
     }
     if (/is not in the sudoers|not allowed to execute|may not run sudo|不在 sudoers/i.test(errText))
-      throw new YtError('NOSUDO', '此帳號沒有 sudo 權限')
+      throw new YtError('NOSUDO', tt('此帳號沒有 sudo 權限'))
     if (/a terminal is required|no tty present/i.test(errText))
-      throw new YtError('NOTTY', 'sudo 設定要求終端機（requiretty），請改用 root shell 分頁操作')
+      throw new YtError('NOTTY', tt('sudo 設定要求終端機（requiretty），請改用 root shell 分頁操作'))
     if (prompts > 0 && lastPw !== undefined) this.reportSudo(lastPw, true)
     return { ...r, stderrText: errText }
   }

@@ -11,6 +11,7 @@ import { readUserSshConfig } from './sshconfig'
 import type { Store } from './store'
 import { safeLocalName } from './core/transfer'
 import { defaultDisplay, findLocalXServer, probeXServer, startLocalXServer, xauthorityPath } from './core/x11'
+import { resolveLang, setLang, t as tt } from '@shared/i18n'
 
 type Fn = (...args: never[]) => unknown
 
@@ -45,7 +46,7 @@ function onMsg(channel: string, fn: (...args: never[]) => unknown): void {
 
 function handle(channel: string, fn: Fn): void {
   ipcMain.handle(channel, async (e, ...args) => {
-    if (!trusted(e)) throw new Error('[FORBIDDEN] 拒絕來自不受信任頁面的要求')
+    if (!trusted(e)) throw new Error(tt('[FORBIDDEN] 拒絕來自不受信任頁面的要求'))
     try {
       return await (fn as (...a: unknown[]) => unknown)(...args)
     } catch (e) {
@@ -78,7 +79,7 @@ export function registerIpc(deps: {
   }
   const granted = (p: string): string => {
     if (typeof p !== 'string' || !grantedLocal.has(path.resolve(p)))
-      throw new YtError('FORBIDDEN', '只能讀寫從「開啟／另存新檔」選擇的本機檔案')
+      throw new YtError('FORBIDDEN', tt('只能讀寫從「開啟／另存新檔」選擇的本機檔案'))
     return p
   }
 
@@ -87,7 +88,8 @@ export function registerIpc(deps: {
     version: app.getVersion(),
     platform: process.platform,
     encryptionAvailable: store.encryptionAvailable,
-    userData: app.getPath('userData')
+    userData: app.getPath('userData'),
+    locale: app.getLocale()
   }))
   handle('app:openExternal', async (url: string) => {
     if (/^https?:\/\//i.test(url)) await shell.openExternal(url)
@@ -109,14 +111,14 @@ export function registerIpc(deps: {
   // ---------- profiles ----------
   handle('profiles:list', () => store.listProfiles())
   handle('profiles:save', (p: ProfileInput) => {
-    if (!p.host?.trim()) throw new YtError('INVALID', '請輸入主機位址')
-    if (!p.username?.trim()) throw new YtError('INVALID', '請輸入使用者名稱')
+    if (!p.host?.trim()) throw new YtError('INVALID', tt('請輸入主機位址'))
+    if (!p.username?.trim()) throw new YtError('INVALID', tt('請輸入使用者名稱'))
     return store.upsertProfile(p)
   })
   handle('profiles:remove', (id: string) => store.deleteProfile(id))
   handle('profiles:pickKeyFile', async () => {
     const r = await dialog.showOpenDialog(parent()!, {
-      title: '選擇私鑰檔',
+      title: tt('選擇私鑰檔'),
       defaultPath: path.join(app.getPath('home'), '.ssh'),
       properties: ['openFile', 'showHiddenFiles']
     })
@@ -159,7 +161,12 @@ export function registerIpc(deps: {
 
   // ---------- settings ----------
   handle('settings:get', () => store.settings)
-  handle('settings:set', (partial: Partial<Settings>) => store.setSettings(partial))
+  handle('settings:set', (partial: Partial<Settings>) => {
+    const s = store.setSettings(partial)
+    // 主程序的訊息（錯誤、對話框、macOS 選單）也跟著換語言
+    if ('lang' in partial) setLang(resolveLang(s.lang, [app.getLocale()]))
+    return s
+  })
 
   // ---------- connections ----------
   handle('conn:open', (profileId: string, connId: string) => core.openConnection(profileId, connId))
@@ -195,7 +202,7 @@ export function registerIpc(deps: {
   handle('transfer:upload', (c: string, locals: string[], dir: string, sudo?: boolean) => core.upload(c, locals, dir, sudo))
   handle('transfer:pickAndUpload', async (c: string, dir: string, kind: 'files' | 'folder', sudo?: boolean) => {
     const r = await dialog.showOpenDialog(parent()!, {
-      title: kind === 'folder' ? '選擇要上傳的資料夾' : '選擇要上傳的檔案',
+      title: kind === 'folder' ? tt('選擇要上傳的資料夾') : tt('選擇要上傳的檔案'),
       properties: kind === 'folder' ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections']
     })
     if (r.canceled || !r.filePaths.length) return null
@@ -203,7 +210,7 @@ export function registerIpc(deps: {
   })
   handle('transfer:download', async (c: string, remotePaths: string[], sudo?: boolean) => {
     const r = await dialog.showOpenDialog(parent()!, {
-      title: '選擇下載位置',
+      title: tt('選擇下載位置'),
       defaultPath: app.getPath('downloads'),
       properties: ['openDirectory', 'createDirectory']
     })
@@ -232,7 +239,7 @@ export function registerIpc(deps: {
     return core.uploadPaste(c, img.buf, img.ext)
   })
   handle('agents:uploadImage', (c: string, data: Uint8Array, ext: string) => {
-    if (data.byteLength > 30 * 1024 * 1024) throw new YtError('TOO_LARGE', '圖片太大')
+    if (data.byteLength > 30 * 1024 * 1024) throw new YtError('TOO_LARGE', tt('圖片太大'))
     return core.uploadPaste(c, Buffer.from(data), ext)
   })
 
@@ -281,25 +288,25 @@ export function registerIpc(deps: {
   // ---------- local files（本機編輯器） ----------
   const readLocal = async (p: string) => {
     const buf = await fs.promises.readFile(p)
-    if (buf.length > 20 * 1024 * 1024) throw new YtError('TOO_LARGE', '檔案太大')
+    if (buf.length > 20 * 1024 * 1024) throw new YtError('TOO_LARGE', tt('檔案太大'))
     try {
       const { text, encoding } = decodeText(buf, store.settings.fallbackEncoding)
       const st = await fs.promises.stat(p)
       return { content: text, encoding, size: buf.length, mtime: st.mtimeMs, sudo: false }
     } catch (e) {
-      if ((e as { code?: string }).code === 'BINARY') throw new YtError('BINARY', '這看起來是二進位檔，無法以文字編輯器開啟')
+      if ((e as { code?: string }).code === 'BINARY') throw new YtError('BINARY', tt('這看起來是二進位檔，無法以文字編輯器開啟'))
       throw e
     }
   }
   handle('local:open', async () => {
-    const r = await dialog.showOpenDialog(parent()!, { title: '開啟本機檔案', properties: ['openFile'] })
+    const r = await dialog.showOpenDialog(parent()!, { title: tt('開啟本機檔案'), properties: ['openFile'] })
     if (r.canceled || !r.filePaths.length) return null
     return { path: grant(r.filePaths[0]), result: await readLocal(r.filePaths[0]) }
   })
   handle('local:read', (p: string) => readLocal(granted(p)))
   handle('local:write', (p: string, content: string, enc: string) => fs.promises.writeFile(granted(p), encodeText(content, enc)))
   handle('local:saveAs', async (name: string, content: string, enc: string) => {
-    const r = await dialog.showSaveDialog(parent()!, { title: '另存新檔', defaultPath: path.join(app.getPath('documents'), name) })
+    const r = await dialog.showSaveDialog(parent()!, { title: tt('另存新檔'), defaultPath: path.join(app.getPath('documents'), name) })
     if (r.canceled || !r.filePath) return null
     await fs.promises.writeFile(r.filePath, encodeText(content, enc))
     return grant(r.filePath)

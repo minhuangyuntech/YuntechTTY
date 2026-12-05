@@ -108,7 +108,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const exe = process.env.YT_E2E_EXE
 const app = await electron.launch({
   executablePath: exe || require('electron'),
-  args: exe ? ['--no-sandbox'] : ['--no-sandbox', '.'],
+  args: exe ? ['--no-sandbox', '--lang=zh-TW'] : ['--no-sandbox', '--lang=zh-TW', '.'],
   env: { ...process.env, YT_USER_DATA: userData, YT_NO_CONFIRM_QUIT: '1', YT_ALLOW_MULTI: '1' }
 })
 const win = await app.firstWindow()
@@ -457,11 +457,32 @@ try {
     await win.keyboard.press('Control+c')
   })
 
+  await step('介面語言：English／日本語／简体中文，再改回跟隨系統', async () => {
+    const CHECK = { en: ['Settings', 'Done'], ja: ['設定', '完了'], 'zh-CN': ['设置', '完成'] }
+    for (const [lang, [title, done]] of Object.entries(CHECK)) {
+      await win.keyboard.press('Control+,')
+      await win.waitForSelector('.settings-modal')
+      await win.locator('.settings-modal select').first().selectOption(lang)
+      await win.getByRole('button', { name: done, exact: true }).waitFor({ timeout: 5000 })
+      await win.locator('.settings-modal .modal-head h3', { hasText: title }).waitFor({ timeout: 5000 })
+      await shot(`26-lang-${lang}-settings`)
+      await win.getByRole('button', { name: done, exact: true }).click()
+      if (!(await win.locator('.tools-panel').isVisible())) await win.keyboard.press('Control+4')
+      await sleep(300)
+      await shot(`26-lang-${lang}`)
+    }
+    await win.keyboard.press('Control+,')
+    await win.locator('.settings-modal select').first().selectOption('auto')
+    await win.getByRole('button', { name: '完成', exact: true }).waitFor({ timeout: 5000 })
+    await win.locator('.settings-modal .modal-head h3', { hasText: '設定' }).waitFor({ timeout: 5000 })
+    await win.getByRole('button', { name: '完成', exact: true }).click()
+  })
+
   await step('設定與淺色主題', async () => {
     await win.keyboard.press('Control+,')
     await win.waitForSelector('.settings-modal')
     await shot('17-settings')
-    await win.locator('.settings-modal select').first().selectOption('light')
+    await win.locator('.settings-modal select:has(option[value="light"])').selectOption('light')
     await win.getByRole('button', { name: '完成' }).click()
     await win.keyboard.press('Control+2')
     await shot('18-light-theme')

@@ -39,7 +39,7 @@ type Unsub = () => void
 export interface YtApi {
   platform: string
   app: {
-    info(): Promise<{ version: string; platform: string; encryptionAvailable: boolean; userData: string }>
+    info(): Promise<{ version: string; platform: string; encryptionAvailable: boolean; userData: string; locale: string }>
     openExternal(url: string): Promise<void>
     knownHosts(): Promise<{ id: string; keyType: string; fingerprint: string; addedAt: number }[]>
     removeKnownHost(id: string): Promise<void>

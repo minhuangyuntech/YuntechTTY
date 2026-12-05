@@ -11,12 +11,13 @@ import {
   useStore,
   type EditorTab
 } from '../store'
+import { t as tt, tk } from '@shared/i18n'
 
 const ENCODINGS = [
   ['utf8', 'UTF-8'],
   ['utf8bom', 'UTF-8 with BOM'],
-  ['big5', 'Big5（繁中）'],
-  ['gbk', 'GBK（簡中）'],
+  ['big5', tk('Big5（繁中）')],
+  ['gbk', tk('GBK（簡中）')],
   ['shift_jis', 'Shift-JIS'],
   ['utf16le', 'UTF-16 LE'],
   ['latin1', 'Latin-1']
@@ -81,7 +82,7 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
     ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void doSave())
     ed.addAction({
       id: 'yt.sendToAgent',
-      label: '傳送選取內容到 AI 輸入框',
+      label: tt('傳送選取內容到 AI 輸入框'),
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyA],
       contextMenuGroupId: 'navigation',
       contextMenuOrder: 0,
@@ -142,7 +143,7 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
       <div className="editor-toolbar">
         {remote ? <FileCode2 size={14} /> : <HardDrive size={14} />}
         <span className="path" title={tab.source.path}>
-          {remote ? `${connLabel(conn)}:` : '本機：'}
+          {remote ? `${connLabel(conn)}:` : tt('本機：')}
           {tab.source.path}
         </span>
         {sudo && (
@@ -151,20 +152,20 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
           </span>
         )}
         <span className="spacer" />
-        <button className="btn btn-sm" title="傳送選取內容到 AI 輸入框（Ctrl+Shift+A）" onClick={sendSelection}>
-          <Bot size={13} /> 傳給 AI
+        <button className="btn btn-sm" title={tt('傳送選取內容到 AI 輸入框（Ctrl+Shift+A）')} onClick={sendSelection}>
+          <Bot size={13} /> {tt('傳給 AI')}
         </button>
-        <button className="btn btn-sm" onClick={() => reloadEditor(tab.id)} title="從來源重新載入">
-          <RotateCw size={13} /> 重新載入
+        <button className="btn btn-sm" onClick={() => reloadEditor(tab.id)} title={tt('從來源重新載入')}>
+          <RotateCw size={13} /> {tt('重新載入')}
         </button>
-        <button className="btn btn-sm btn-primary" onClick={() => void doSave()} disabled={!tab.dirty} title="儲存（Ctrl+S）">
-          <Save size={13} /> 儲存
+        <button className="btn btn-sm btn-primary" onClick={() => void doSave()} disabled={!tab.dirty} title={tt('儲存（Ctrl+S）')}>
+          <Save size={13} /> {tt('儲存')}
         </button>
       </div>
       <div className="editor-host" ref={hostRef} />
       <div className="editor-status">
-        <span>行:欄 {cursor}</span>
-        <select value={language} onChange={(e) => setLanguage(e.target.value)} title="語法">
+        <span>{tt('行:欄 {cursor}', { cursor })}</span>
+        <select value={language} onChange={(e) => setLanguage(e.target.value)} title={tt('語法')}>
           {LANGUAGES().map((l) => (
             <option key={l.id} value={l.id}>
               {l.name}
@@ -173,15 +174,15 @@ export function EditorView({ tab, active }: { tab: EditorTab; active: boolean })
         </select>
         <select
           value={tab.encoding}
-          title="存檔編碼"
+          title={tt('存檔編碼')}
           onChange={(e) => {
             updateEditor(tab.id, { encoding: e.target.value, dirty: true })
-            toast(`儲存時將以 ${e.target.value.toUpperCase()} 編碼寫入`, 'info')
+            toast(tt('儲存時將以 {v} 編碼寫入', { v: e.target.value.toUpperCase() }), 'info')
           }}
         >
           {ENCODINGS.map(([v, n]) => (
             <option key={v} value={v}>
-              {n}
+              {tt(n)}
             </option>
           ))}
           {!ENCODINGS.some(([v]) => v === tab.encoding) && <option value={tab.encoding}>{tab.encoding}</option>}

@@ -23,6 +23,7 @@ import { api, dialogs, isMac, openRemoteFile, toast, toastError, useStore, type 
 import { getXterm, pasteToTerminal, terminalText } from '../termRegistry'
 import { useAiStatus } from './AiPanel'
 import { Markdown } from './Markdown'
+import { t as tt, tk } from '@shared/i18n'
 
 type View = 'suggest' | 'explain' | 'doc' | 'cheat'
 
@@ -72,17 +73,17 @@ function useTarget(): { tab?: TerminalTab; connId?: string } {
   return { tab, connId }
 }
 
-const RISK_LABEL: Record<CmdRisk, string> = { safe: '安全', caution: '需注意', danger: '危險' }
+const RISK_LABEL: Record<CmdRisk, string> = { safe: tk('安全'), caution: tk('需注意'), danger: tk('危險') }
 
 async function confirmRun(command: string, aiRisk: CmdRisk = 'safe'): Promise<boolean> {
   const { risk: ruleRisk, reasons } = assessRisk(command)
   const risk = maxRisk(aiRisk, ruleRisk)
   if (risk === 'safe') return true
   return dialogs.confirm({
-    title: risk === 'danger' ? '⚠ 危險指令' : '執行前請確認',
-    message: `${command}\n\n${reasons.length ? reasons.map((r) => '・' + r).join('\n') : '此指令可能變更資料或系統設定。'}\n\n確定要在終端機執行嗎？`,
+    title: risk === 'danger' ? tt('⚠ 危險指令') : tt('執行前請確認'),
+    message: tt('{command}\n\n{v}\n\n確定要在終端機執行嗎？', { command, v: reasons.length ? reasons.map((r) => '・' + r).join('\n') : tt('此指令可能變更資料或系統設定。') }),
     danger: true,
-    okLabel: '仍要執行'
+    okLabel: tt('仍要執行')
   })
 }
 
@@ -107,8 +108,8 @@ export function CommandPanel(): React.JSX.Element {
   }
 
   const insert = (text: string, run = false): void => {
-    if (!tab) return toast('請先開啟一個終端機分頁', 'warn')
-    if (tab.status !== 'open') return toast('目標終端機尚未連線', 'warn')
+    if (!tab) return toast(tt('請先開啟一個終端機分頁'), 'warn')
+    if (tab.status !== 'open') return toast(tt('目標終端機尚未連線'), 'warn')
     pasteToTerminal(tab.id, text, run)
   }
 
@@ -118,15 +119,15 @@ export function CommandPanel(): React.JSX.Element {
 
   const copy = (t: string): void => {
     void api.clipboard.writeText(t)
-    toast('已複製', 'success')
+    toast(tt('已複製'), 'success')
   }
 
   const codeActions = (code: string): React.ReactNode => (
     <>
-      <button className="icon-btn" title="插入終端機（不執行）" onClick={() => insert(code)}>
+      <button className="icon-btn" title={tt('插入終端機（不執行）')} onClick={() => insert(code)}>
         <CornerDownLeft size={13} />
       </button>
-      <button className="icon-btn" title="複製" onClick={() => copy(code)}>
+      <button className="icon-btn" title={tt('複製')} onClick={() => copy(code)}>
         <Copy size={13} />
       </button>
     </>
@@ -135,7 +136,7 @@ export function CommandPanel(): React.JSX.Element {
   return (
     <div className="panel cmd-panel">
       <div className="panel-header">
-        <span className="panel-title">指令助手</span>
+        <span className="panel-title">{tt('指令助手')}</span>
         <span className="spacer" />
         <div className="seg">
           <button className={lang === 'linux' ? 'on' : ''} onClick={() => setLang('linux')}>
@@ -147,32 +148,32 @@ export function CommandPanel(): React.JSX.Element {
         </div>
       </div>
       <div className="cmd-tabs">
-        <button className={view === 'suggest' ? 'on' : ''} onClick={() => setView('suggest')} title="用中文描述需求，AI 產生指令">
-          <Lightbulb size={13} /> 建議
+        <button className={view === 'suggest' ? 'on' : ''} onClick={() => setView('suggest')} title={tt('用中文描述需求，AI 產生指令')}>
+          <Lightbulb size={13} /> {tt('建議')}
         </button>
-        <button className={view === 'explain' ? 'on' : ''} onClick={() => setView('explain')} title="解釋指令或分析錯誤">
-          <Sparkles size={13} /> 解釋
+        <button className={view === 'explain' ? 'on' : ''} onClick={() => setView('explain')} title={tt('解釋指令或分析錯誤')}>
+          <Sparkles size={13} /> {tt('解釋')}
         </button>
-        <button className={view === 'doc' ? 'on' : ''} onClick={() => setView('doc')} title="查詢遠端主機上的 man／--help／pydoc">
-          <BookOpenText size={13} /> 文件
+        <button className={view === 'doc' ? 'on' : ''} onClick={() => setView('doc')} title={tt('查詢遠端主機上的 man／--help／pydoc')}>
+          <BookOpenText size={13} /> {tt('文件')}
         </button>
-        <button className={view === 'cheat' ? 'on' : ''} onClick={() => setView('cheat')} title="常用指令速查（離線可用）">
-          <ListChecks size={13} /> 速查
+        <button className={view === 'cheat' ? 'on' : ''} onClick={() => setView('cheat')} title={tt('常用指令速查（離線可用）')}>
+          <ListChecks size={13} /> {tt('速查')}
         </button>
       </div>
       <div className="cmd-target">
         {tab ? (
           <>
-            目標終端機：<b>{tab.title}</b>
-            {tab.status !== 'open' && <span className="muted">（未連線）</span>}
+            {tt('目標終端機：')}<b>{tab.title}</b>
+            {tab.status !== 'open' && <span className="muted">{tt('（未連線）')}</span>}
           </>
         ) : (
-          <span className="muted">尚未開啟終端機：可查詢，但無法插入指令</span>
+          <span className="muted">{tt('尚未開啟終端機：可查詢，但無法插入指令')}</span>
         )}
       </div>
       {view !== 'cheat' && view !== 'doc' && !status.ready && (
         <div className="warn-box cmd-warn">
-          {status.warn}：請到「設定 → AI 翻譯與摘要」填寫。「文件」與「速查」不需要 AI 也能使用。
+          {tt('{warn}：請到「設定 → AI 翻譯與摘要」填寫。「文件」與「速查」不需要 AI 也能使用。', { warn: status.warn })}
         </div>
       )}
       <div className="panel-scroll cmd-body">
@@ -203,7 +204,7 @@ function useAiJob(): {
       try {
         return await job.promise
       } catch (e) {
-        if (!String(e).includes('CANCELED')) toastError(e, 'AI 請求失敗')
+        if (!String(e).includes('CANCELED')) toastError(e, tt('AI 請求失敗'))
         return null
       } finally {
         if (ref.current === job) ref.current = null
@@ -248,17 +249,17 @@ function SuggestView({
     setResult(null)
     setRaw('')
     setProgress(0)
-    let ctx = '（未連線，環境未知）'
+    let ctx = tt('（未連線，環境未知）')
     if (connId) ctx = await api.cmd.context(connId).catch(() => ctx)
     const cwd = tab?.cwd || filesCwd
     const prompt = [
-      '【遠端環境】',
+      tt('【遠端環境】'),
       ctx,
-      cwd ? `目前工作目錄（參考）：${cwd}` : '',
+      cwd ? tt('目前工作目錄（參考）：{cwd}', { cwd }) : '',
       '',
-      `【語言模式】${lang === 'python' ? 'Python 3（優先提供 Python 程式碼，或 python3／pip 相關指令）' : 'Linux shell（bash）'}`,
+      tt('【語言模式】{v}', { v: lang === 'python' ? tt('Python 3（優先提供 Python 程式碼，或 python3／pip 相關指令）') : 'Linux shell（bash）' }),
       '',
-      '【需求】',
+      tt('【需求】'),
       q
     ]
       .filter((x) => x !== '')
@@ -277,22 +278,22 @@ function SuggestView({
   }
 
   const savePython = async (code: string): Promise<void> => {
-    if (!connId) return toast('請先連線', 'warn')
+    if (!connId) return toast(tt('請先連線'), 'warn')
     const conn = useStore.getState().conns[connId]
     const dir = tab?.cwd || filesCwd || conn?.homeDir || '~'
-    const p = await dialogs.input({ title: '存成 Python 檔', label: '遠端檔案路徑', value: posix.join(dir, 'snippet.py') })
+    const p = await dialogs.input({ title: tt('存成 Python 檔'), label: tt('遠端檔案路徑'), value: posix.join(dir, 'snippet.py') })
     if (!p) return
     try {
       const exists = await api.fs.stat(connId, p).then(
         () => true,
         () => false
       )
-      if (exists && !(await dialogs.confirm({ title: '檔案已存在', message: `${p} 已存在，要覆寫嗎？`, danger: true, okLabel: '覆寫' }))) return
+      if (exists && !(await dialogs.confirm({ title: tt('檔案已存在'), message: tt('{p} 已存在，要覆寫嗎？', { p }), danger: true, okLabel: tt('覆寫') }))) return
       await api.fs.write(connId, p, code.replace(/\s*$/, '\n'), 'utf8')
-      toast(`已存成 ${p}`, 'success')
+      toast(tt('已存成 {p}', { p }), 'success')
       void openRemoteFile(connId, p)
     } catch (e) {
-      toastError(e, '儲存失敗')
+      toastError(e, tt('儲存失敗'))
     }
   }
 
@@ -302,7 +303,7 @@ function SuggestView({
         className="cmd-ask"
         rows={3}
         value={ask}
-        placeholder={lang === 'python' ? '想用 Python 做什麼？例：讀取 data.csv 並畫出折線圖' : '想做什麼？例：找出 /var/log 中超過 100MB 的檔案'}
+        placeholder={lang === 'python' ? tt('想用 Python 做什麼？例：讀取 data.csv 並畫出折線圖') : tt('想做什麼？例：找出 /var/log 中超過 100MB 的檔案')}
         onChange={(e) => setAsk(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return
@@ -315,20 +316,20 @@ function SuggestView({
       <div className="btn-row">
         {job.running ? (
           <button className="btn btn-sm btn-danger" onClick={job.stop}>
-            <Square size={12} /> 停止
+            <Square size={12} /> {tt('停止')}
           </button>
         ) : (
           <button className="btn btn-sm btn-primary" onClick={() => void generate()} disabled={!ask.trim()}>
-            <Lightbulb size={13} /> 產生指令
+            <Lightbulb size={13} /> {tt('產生指令')}
           </button>
         )}
-        <span className="muted small">{job.running ? `產生中…${progress ? `（${progress} 字）` : ''}` : `${isMac ? '⌘' : 'Ctrl'}+Enter`}</span>
+        <span className="muted small">{job.running ? tt('產生中…{v}', { v: progress ? tt('（{progress} 字）', { progress }) : '' }) : `${isMac ? '⌘' : 'Ctrl'}+Enter`}</span>
       </div>
       {!result && !raw && !job.running && (
         <div className="chips">
           {SUGGEST_EXAMPLES[lang].map((ex) => (
-            <button key={ex} className="chip-btn" onClick={() => setAsk(ex)}>
-              {ex}
+            <button key={ex} className="chip-btn" onClick={() => setAsk(tt(ex))}>
+              {tt(ex)}
             </button>
           ))}
         </div>
@@ -373,9 +374,9 @@ function SuggestionCard({
   return (
     <div className={`cmd-card risk-${risk}`}>
       <div className="cmd-card-head">
-        <span className="cmd-title">{s.title || (s.kind === 'python' ? 'Python 程式' : '指令')}</span>
+        <span className="cmd-title">{s.title || (s.kind === 'python' ? tt('Python 程式') : tt('指令'))}</span>
         <span className={`risk-badge ${risk}`}>
-          {risk !== 'safe' && <TriangleAlert size={11} />} {RISK_LABEL[risk]}
+          {risk !== 'safe' && <TriangleAlert size={11} />} {tt(RISK_LABEL[risk])}
         </span>
         {s.sudo && (
           <span className="risk-badge caution">
@@ -389,36 +390,36 @@ function SuggestionCard({
         spellCheck={false}
         rows={Math.min(16, Math.max(1, lines))}
         onChange={(e) => setCode(e.target.value)}
-        title="可直接修改後再插入或執行"
+        title={tt('可直接修改後再插入或執行')}
       />
       <div className="btn-row cmd-actions">
         {s.kind === 'shell' ? (
           <>
-            <button className="btn btn-sm" onClick={() => insert(code)} title="貼到終端機，不按 Enter，可再修改">
-              <CornerDownLeft size={12} /> 插入
+            <button className="btn btn-sm" onClick={() => insert(code)} title={tt('貼到終端機，不按 Enter，可再修改')}>
+              <CornerDownLeft size={12} /> {tt('插入')}
             </button>
             <button className={`btn btn-sm ${risk === 'safe' ? 'btn-primary' : ''}`} onClick={() => void runChecked(code, s.risk)}>
-              <Play size={12} /> 執行
+              <Play size={12} /> {tt('執行')}
             </button>
           </>
         ) : (
           <>
-            <button className="btn btn-sm btn-primary" onClick={() => void runPython(code)} title="以 python3 - <<EOF 的方式在終端機執行">
-              <Play size={12} /> 以 python3 執行
+            <button className="btn btn-sm btn-primary" onClick={() => void runPython(code)} title={tt('以 python3 - <<EOF 的方式在終端機執行')}>
+              <Play size={12} /> {tt('以 python3 執行')}
             </button>
             <button className="btn btn-sm" onClick={() => void savePython(code)}>
-              <FileCode size={12} /> 存成 .py
+              <FileCode size={12} /> {tt('存成 .py')}
             </button>
           </>
         )}
-        <button className="icon-btn" title="複製" onClick={() => copy(code)}>
+        <button className="icon-btn" title={tt('複製')} onClick={() => copy(code)}>
           <Copy size={13} />
         </button>
       </div>
       {rule.reasons.length > 0 && <div className="risk-reasons">{rule.reasons.map((r) => '・' + r).join('\n')}</div>}
       {s.explanation && (
         <details className="cmd-explain" open>
-          <summary>說明</summary>
+          <summary>{tt('說明')}</summary>
           <Markdown text={s.explanation} />
         </details>
       )}
@@ -449,16 +450,16 @@ function ExplainView({ connId, tab, codeActions }: { connId?: string; tab?: Term
 
   const fromSelection = (): void => {
     const sel = tab ? (getXterm(tab.id)?.getSelection() ?? '') : ''
-    if (!sel.trim()) return toast('請先在終端機中選取文字', 'info')
+    if (!sel.trim()) return toast(tt('請先在終端機中選取文字'), 'info')
     setInput(sel.trim())
   }
 
   const analyzeError = async (): Promise<void> => {
-    if (!tab) return toast('請先開啟終端機分頁', 'warn')
+    if (!tab) return toast(tt('請先開啟終端機分頁'), 'warn')
     let text = ''
     if (tab.tmuxSession && connId) text = await api.ai.tmuxCapture(connId, tab.tmuxSession, 120).catch(() => '')
     if (!text) text = terminalText(tab.id, 120)
-    if (!text) return toast('終端機目前沒有內容', 'info')
+    if (!text) return toast(tt('終端機目前沒有內容'), 'info')
     await run('error', text)
   }
 
@@ -468,26 +469,26 @@ function ExplainView({ connId, tab, codeActions }: { connId?: string; tab?: Term
         className="cmd-ask mono"
         rows={4}
         value={input}
-        placeholder={'貼上要解釋的指令或程式碼，例如：\nfind . -name "*.log" -mtime +7 -exec gzip {} \\;'}
+        placeholder={tt('貼上要解釋的指令或程式碼，例如：\nfind . -name "*.log" -mtime +7 -exec gzip {} \\;')}
         onChange={(e) => setInput(e.target.value)}
         spellCheck={false}
       />
       <div className="btn-row">
         {job.running ? (
           <button className="btn btn-sm btn-danger" onClick={job.stop}>
-            <Square size={12} /> 停止
+            <Square size={12} /> {tt('停止')}
           </button>
         ) : (
           <button className="btn btn-sm btn-primary" onClick={() => void run('explain', input)} disabled={!input.trim()}>
-            <Sparkles size={13} /> 解釋
+            <Sparkles size={13} /> {tt('解釋')}
           </button>
         )}
-        <button className="btn btn-sm" onClick={fromSelection} title="帶入終端機中選取的文字">
-          帶入選取文字
+        <button className="btn btn-sm" onClick={fromSelection} title={tt('帶入終端機中選取的文字')}>
+          {tt('帶入選取文字')}
         </button>
       </div>
       <button className="btn btn-sm cmd-error-btn" onClick={() => void analyzeError()} disabled={job.running}>
-        <ScrollText size={13} /> 分析終端機最近的錯誤
+        <ScrollText size={13} /> {tt('分析終端機最近的錯誤')}
       </button>
       {out && (
         <div className="cmd-card">
@@ -502,8 +503,8 @@ function ExplainView({ connId, tab, codeActions }: { connId?: string; tab?: Term
 
 const DOC_SOURCE: Record<CommandDoc['source'], string> = {
   man: 'man page',
-  help: '--help 輸出',
-  builtin: 'shell 內建指令說明',
+  help: tk('--help 輸出'),
+  builtin: tk('shell 內建指令說明'),
   pydoc: 'pydoc'
 }
 
@@ -529,7 +530,7 @@ function DocView({
   }, [q])
 
   const lookup = async (): Promise<void> => {
-    if (!connId) return toast('請先連線到遠端主機', 'warn')
+    if (!connId) return toast(tt('請先連線到遠端主機'), 'warn')
     if (!q.trim()) return
     setLoading(true)
     setSummary('')
@@ -541,7 +542,7 @@ function DocView({
     } catch (e) {
       setDoc(null)
       memory.doc = null
-      toastError(e, '查詢失敗')
+      toastError(e, tt('查詢失敗'))
     } finally {
       setLoading(false)
     }
@@ -550,7 +551,7 @@ function DocView({
   const summarize = async (): Promise<void> => {
     if (!doc) return
     setSummary('')
-    const r = await job.start('doc', `查詢：${doc.query}\n來源：${DOC_SOURCE[doc.source]}\n\n${doc.text}`, connId, (acc) => setSummary(acc))
+    const r = await job.start('doc', tt('查詢：{query}\n來源：{v}\n\n{text}', { query: doc.query, v: tt(DOC_SOURCE[doc.source]), text: doc.text }), connId, (acc) => setSummary(acc))
     if (r !== null) {
       setSummary(r)
       memory.docSummary = r
@@ -562,33 +563,33 @@ function DocView({
       <div className="input-btn">
         <input
           value={q}
-          placeholder={lang === 'python' ? '模組或函式，例如 json、os.path、subprocess.run' : '指令名稱，例如 tar、find、systemctl、git log'}
+          placeholder={lang === 'python' ? tt('模組或函式，例如 json、os.path、subprocess.run') : tt('指令名稱，例如 tar、find、systemctl、git log')}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && void lookup()}
           spellCheck={false}
         />
         <button className="btn btn-sm btn-primary" onClick={() => void lookup()} disabled={loading || !q.trim()}>
-          <Search size={13} /> 查詢
+          <Search size={13} /> {tt('查詢')}
         </button>
       </div>
-      <div className="muted small">文件直接取自遠端主機（{lang === 'python' ? 'pydoc' : 'man、--help 或 shell 內建說明'}），內容與該主機安裝的版本一致。</div>
+      <div className="muted small">{tt('文件直接取自遠端主機（{v}），內容與該主機安裝的版本一致。', { v: lang === 'python' ? 'pydoc' : tt('man、--help 或 shell 內建說明') })}</div>
       {doc && (
         <>
           <div className="btn-row">
             <span className="chip ok">
-              {doc.query}・{DOC_SOURCE[doc.source]}
+              {doc.query}・{tt(DOC_SOURCE[doc.source])}
             </span>
             <span className="spacer" />
             {job.running ? (
               <button className="btn btn-sm btn-danger" onClick={job.stop}>
-                <Square size={12} /> 停止
+                <Square size={12} /> {tt('停止')}
               </button>
             ) : (
               <button className="btn btn-sm btn-primary" onClick={() => void summarize()}>
-                <Sparkles size={13} /> AI 中文重點整理
+                <Sparkles size={13} /> {tt('AI 中文重點整理')}
               </button>
             )}
-            <button className="icon-btn" title="複製文件" onClick={() => copy(doc.text)}>
+            <button className="icon-btn" title={tt('複製文件')} onClick={() => copy(doc.text)}>
               <Copy size={13} />
             </button>
           </div>
@@ -609,7 +610,8 @@ function DocView({
 function CheatView({ lang, insert, copy }: { lang: CmdLang; insert(t: string): void; copy(t: string): void }): React.JSX.Element {
   const [q, setQ] = useState(memory.cheatQuery)
   const [cat, setCat] = useState<string | null>(null)
-  const all = cheatsFor(lang)
+  // 速查表的分類、說明與 <…> 佔位字依介面語言顯示；中文關鍵字仍可搜尋
+  const all = cheatsFor(lang).map((e) => ({ ...e, cat: tt(e.cat), cmd: tt(e.cmd), desc: tt(e.desc), tags: [e.tags && tt(e.tags), e.tags, e.desc].filter(Boolean).join(' ') }))
   const cats = useMemo(() => Array.from(new Set(all.map((e) => e.cat))), [all])
   useEffect(() => {
     memory.cheatQuery = q
@@ -621,10 +623,10 @@ function CheatView({ lang, insert, copy }: { lang: CmdLang; insert(t: string): v
   )
   return (
     <div className="cmd-section">
-      <input value={q} placeholder="搜尋，例如：壓縮、port、venv、log" onChange={(e) => setQ(e.target.value)} spellCheck={false} />
+      <input value={q} placeholder={tt('搜尋，例如：壓縮、port、venv、log')} onChange={(e) => setQ(e.target.value)} spellCheck={false} />
       <div className="chips">
         <button className={`chip-btn ${cat === null ? 'on' : ''}`} onClick={() => setCat(null)}>
-          全部
+          {tt('全部')}
         </button>
         {cats.map((c) => (
           <button key={c} className={`chip-btn ${cat === c ? 'on' : ''}`} onClick={() => setCat(cat === c ? null : c)}>
@@ -632,16 +634,16 @@ function CheatView({ lang, insert, copy }: { lang: CmdLang; insert(t: string): v
           </button>
         ))}
       </div>
-      {list.length === 0 && <div className="muted small">找不到符合的項目，可以改用「建議」用中文描述需求。</div>}
+      {list.length === 0 && <div className="muted small">{tt('找不到符合的項目，可以改用「建議」用中文描述需求。')}</div>}
       {list.map((e) => (
-        <div key={e.cmd} className="cheat-row" onDoubleClick={() => insert(e.cmd)} title="雙擊插入終端機">
+        <div key={e.cmd} className="cheat-row" onDoubleClick={() => insert(e.cmd)} title={tt('雙擊插入終端機')}>
           <div className="cheat-cmd">{e.cmd}</div>
           <div className="cheat-desc">{e.desc}</div>
           <div className="cheat-actions">
-            <button className="icon-btn" title="插入終端機（不執行，可先替換 <…>）" onClick={() => insert(e.cmd)}>
+            <button className="icon-btn" title={tt('插入終端機（不執行，可先替換 <…>）')} onClick={() => insert(e.cmd)}>
               <CornerDownLeft size={13} />
             </button>
-            <button className="icon-btn" title="複製" onClick={() => copy(e.cmd)}>
+            <button className="icon-btn" title={tt('複製')} onClick={() => copy(e.cmd)}>
               <Copy size={13} />
             </button>
           </div>
