@@ -190,6 +190,12 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - **AI 回覆語言**：`core/ai.ts` 的 `systemPrompt(task, lang)` 在繁體中文時沿用原本的提示詞；其他語言改用英文說明並要求以該語言回覆，Markdown 標題用 `tIn(lang, …)` 翻譯。
 - **檢查**：`scripts/i18n.mjs` 以 Babel 掃描所有 `t()`／`tk()`／`tIn()` 的原文，列出各語言缺少的翻譯與參數不符的項目；`tests/i18n.test.ts` 會執行它。簡體中文由 OpenCC（tw2sp）轉換後套用大陸用語（檔案→文件、連線→连接、設定→设置、終端機→终端、指令→命令…）。
 
+## 文字大小
+
+- 終端機（`termFontSize`）、編輯器（`editorFontSize`）、左側面板（`sideFontSize`，預設 13）的文字大小都在「設定 → 外觀」。
+- 左側面板以 CSS 變數 `--fs` 縮放：`styles.css` 中所有 `font-size` 都寫成 `calc(Npx * var(--fs, 1))`，`App.tsx` 的 `SidePanel` 在 `<aside class="side">` 上設定 `--fs = sideFontSize / 13`。變數只往下繼承，所以只有左側面板（含其中的右鍵選單）會改變，其他地方的 `--fs` 都是預設值 1。檔案列高度、大小與時間欄寬也跟著 `--fs` 縮放，避免文字被裁切。
+- 滑鼠在左側面板上按住 Ctrl 捲動滾輪（或觸控板縮放）時，每累積 50 單位的 `deltaY` 調整 1px，範圍由 `shared/agents.ts` 的 `SIDE_FONT`／`clampSideFont()` 限制在 10～24。
+
 ## 安全性重點
 
 - 介面程序開啟 `sandbox: true`、`contextIsolation: true`、`nodeIntegration: false`；正式版加上 CSP；`will-navigate` 一律阻擋；外部連結只允許 http(s)，並以系統瀏覽器開啟。

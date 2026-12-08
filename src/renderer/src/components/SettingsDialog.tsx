@@ -5,6 +5,7 @@ import { api, dialogs, saveSettings, useStore } from '../store'
 import { AiSettingsSection } from './AiSettings'
 import { X11SettingsSection } from './X11Panel'
 import { getLang, LANGS, t, type LangSetting } from '@shared/i18n'
+import { clampSideFont, SIDE_FONT } from '@shared/agents'
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useStore((s) => s.settingsOpen)
@@ -53,6 +54,28 @@ export function SettingsDialog(): React.JSX.Element | null {
               <option value="light">{t('淺色')}</option>
             </select>
           </label>
+          <div className="row2">
+            <label className="grow">
+              {t('左側面板文字大小')}
+              <input
+                type="number"
+                min={SIDE_FONT.min}
+                max={SIDE_FONT.max}
+                value={settings.sideFontSize}
+                onChange={(e) => s('sideFontSize', Number(e.target.value) || SIDE_FONT.base)}
+                onBlur={(e) => s('sideFontSize', clampSideFont(Number(e.target.value)))}
+              />
+            </label>
+            <label className="grow">
+              {t('終端機字體大小')}
+              <input type="number" min={8} max={32} value={settings.termFontSize} onChange={(e) => s('termFontSize', Number(e.target.value) || 14)} />
+            </label>
+            <label className="grow">
+              {t('編輯器字體大小')}
+              <input type="number" min={8} max={32} value={settings.editorFontSize} onChange={(e) => s('editorFontSize', Number(e.target.value) || 14)} />
+            </label>
+          </div>
+          <div className="muted small">{t('左側面板也可以把滑鼠移到上面，按住 Ctrl 捲動滾輪調整。')}</div>
 
           <h4>{t('終端機')}</h4>
           <label>
@@ -60,10 +83,6 @@ export function SettingsDialog(): React.JSX.Element | null {
             <input value={settings.termFontFamily} onChange={(e) => s('termFontFamily', e.target.value)} spellCheck={false} />
           </label>
           <div className="row2">
-            <label className="grow">
-              {t('字體大小')}
-              <input type="number" min={8} max={32} value={settings.termFontSize} onChange={(e) => s('termFontSize', Number(e.target.value) || 14)} />
-            </label>
             <label className="grow">
               {t('捲動緩衝行數')}
               <input type="number" min={1000} max={200000} step={1000} value={settings.termScrollback} onChange={(e) => s('termScrollback', Number(e.target.value) || 10000)} />
@@ -96,21 +115,15 @@ export function SettingsDialog(): React.JSX.Element | null {
           </label>
 
           <h4>{t('編輯器')}</h4>
-          <div className="row2">
-            <label className="grow">
-              {t('字體大小')}
-              <input type="number" min={8} max={32} value={settings.editorFontSize} onChange={(e) => s('editorFontSize', Number(e.target.value) || 14)} />
-            </label>
-            <label className="grow">
-              {t('非 UTF-8 檔案的備用編碼')}
-              <select value={settings.fallbackEncoding} onChange={(e) => s('fallbackEncoding', e.target.value)}>
-                <option value="big5">{t('Big5（繁體中文）')}</option>
-                <option value="gbk">{t('GBK（簡體中文）')}</option>
-                <option value="shift_jis">{t('Shift-JIS（日文）')}</option>
-                <option value="latin1">Latin-1</option>
-              </select>
-            </label>
-          </div>
+          <label>
+            {t('非 UTF-8 檔案的備用編碼')}
+            <select value={settings.fallbackEncoding} onChange={(e) => s('fallbackEncoding', e.target.value)}>
+              <option value="big5">{t('Big5（繁體中文）')}</option>
+              <option value="gbk">{t('GBK（簡體中文）')}</option>
+              <option value="shift_jis">{t('Shift-JIS（日文）')}</option>
+              <option value="latin1">Latin-1</option>
+            </select>
+          </label>
           <label className="check">
             <input type="checkbox" checked={settings.editorWordWrap} onChange={(e) => s('editorWordWrap', e.target.checked)} /> {t('自動換行')}
           </label>

@@ -396,6 +396,8 @@ export interface Settings {
   /** 介面語言；auto 依作業系統語言 */
   lang: LangSetting
   theme: 'dark' | 'light'
+  /** 左側面板（連線、檔案、AI 代理、工具、指令助手）的文字大小，px；13 為原始大小 */
+  sideFontSize: number
   termFontFamily: string
   termFontSize: number
   termScrollback: number

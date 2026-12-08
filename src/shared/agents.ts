@@ -84,9 +84,19 @@ export function allAgents(settings: Pick<Settings, 'customAgents'>): AgentDef[] 
   return [...BUILTIN_AGENTS, ...(settings.customAgents ?? [])]
 }
 
+/** 左側面板文字大小（px）：上下限與原始大小 */
+export const SIDE_FONT = { min: 10, max: 24, base: 13 } as const
+
+/** 把輸入值限制在左側面板文字大小的範圍內；無效值回到原始大小 */
+export function clampSideFont(n: number): number {
+  if (!Number.isFinite(n)) return SIDE_FONT.base
+  return Math.min(SIDE_FONT.max, Math.max(SIDE_FONT.min, Math.round(n)))
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   lang: 'auto',
   theme: 'dark',
+  sideFontSize: 13,
   termFontFamily:
     "'Cascadia Mono', 'Cascadia Code', Consolas, 'JetBrains Mono', Menlo, 'DejaVu Sans Mono', 'Noto Sans Mono CJK TC', 'Microsoft JhengHei', monospace",
   termFontSize: 14,

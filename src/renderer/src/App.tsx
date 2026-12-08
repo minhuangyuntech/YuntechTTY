@@ -19,15 +19,44 @@ import {
   isMac,
   openLocalFile,
   openTerminal,
+  saveSettings,
   setPanel,
   showPanel,
   useStore
 } from './store'
 import { t as tt } from '@shared/i18n'
+import { clampSideFont, SIDE_FONT } from '@shared/agents'
 
 function SidePanel(): React.JSX.Element | null {
   const panel = useStore((s) => s.panel)
+  const sideFont = clampSideFont(useStore((s) => s.settings.sideFontSize))
   const dragging = useRef(false)
+  const asideRef = useRef<HTMLElement>(null)
+
+  // 滑鼠在左側面板上時，按住 Ctrl 捲動滾輪調整文字大小（觸控板縮放手勢也會帶 ctrlKey）。
+  // 需要 passive: false 才能阻止預設行為，所以不用 React 的 onWheel。
+  useEffect(() => {
+    const el = asideRef.current
+    if (!el) return
+    let acc = 0
+    const onWheel = (e: WheelEvent): void => {
+      if (!e.ctrlKey || e.deltaY === 0) return
+      e.preventDefault()
+      acc += e.deltaY
+      if (Math.abs(acc) < 50) return
+      const step = acc < 0 ? 1 : -1
+      acc = 0
+      const cur = clampSideFont(useStore.getState().settings.sideFontSize)
+      const next = clampSideFont(cur + step)
+      if (next === cur) return
+      // 先更新畫面，再存檔；連續捲動時下一次讀到的就是新值
+      useStore.setState((st) => ({ settings: { ...st.settings, sideFontSize: next } }))
+      void saveSettings({ sideFontSize: next })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [panel])
+
   if (!panel) return null
   const onDown = (e: React.MouseEvent): void => {
     e.preventDefault()
@@ -50,7 +79,7 @@ function SidePanel(): React.JSX.Element | null {
     window.addEventListener('mouseup', up)
   }
   return (
-    <aside className="side">
+    <aside ref={asideRef} className="side" style={{ '--fs': sideFont / SIDE_FONT.base } as React.CSSProperties}>
       {panel === 'sessions' && <SessionsPanel />}
       {panel === 'files' && <FilesPanel />}
       {panel === 'agents' && <AgentsPanel />}

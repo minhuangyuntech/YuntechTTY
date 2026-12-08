@@ -478,6 +478,59 @@ try {
     await win.getByRole('button', { name: '完成', exact: true }).click()
   })
 
+  await step('外觀：調整左側面板文字大小（設定與 Ctrl+滾輪）', async () => {
+    const sidePx = () => win.locator('aside.side').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    const titlePx = () => win.locator('aside.side .panel-title').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    await win.keyboard.press('Control+2')
+    await win.waitForSelector('aside.side .panel-title')
+    const base = await titlePx()
+    if ((await sidePx()) !== 13) throw new Error('預設左側文字大小應為 13px')
+
+    await win.keyboard.press('Control+,')
+    await win.waitForSelector('.settings-modal')
+    const input = win.locator('.settings-modal label', { hasText: '左側面板文字大小' }).locator('input')
+    await input.fill('18')
+    await input.blur()
+    await shot('27-side-font-settings')
+    await win.getByRole('button', { name: '完成', exact: true }).click()
+    await sleep(200)
+    if ((await sidePx()) !== 18) throw new Error(`設定 18 後左側文字應為 18px，實際 ${await sidePx()}`)
+    const scaled = await titlePx()
+    if (Math.abs(scaled - (base * 18) / 13) > 0.1) throw new Error(`面板標題應等比例放大：${base} → ${scaled}`)
+    // 終端機分頁不受影響
+    const tabPx = await win.locator('.tab-title').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    if (tabPx !== 13) throw new Error(`分頁標題不應改變：${tabPx}`)
+    await shot('27-side-font-18')
+    // 其他面板也看一下放大後的版面
+    for (const [key, name] of [['1', 'sessions'], ['3', 'agents'], ['4', 'tools'], ['5', 'commands']]) {
+      await win.keyboard.press(`Control+${key}`)
+      await sleep(300)
+      await shot(`27-side-font-18-${name}`)
+    }
+    await win.keyboard.press('Control+2')
+    await sleep(200)
+
+    // 滑鼠在左側面板上，按住 Ctrl 往下捲 2 格 → 小 2 號
+    const box = await win.locator('aside.side').boundingBox()
+    await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await win.keyboard.down('Control')
+    await win.mouse.wheel(0, 100)
+    await sleep(100)
+    await win.mouse.wheel(0, 100)
+    await win.keyboard.up('Control')
+    await sleep(300)
+    if ((await sidePx()) !== 16) throw new Error(`Ctrl+滾輪後應為 16px，實際 ${await sidePx()}`)
+    const saved = await win.evaluate(() => window.api.settings.get().then((s) => s.sideFontSize))
+    if (saved !== 16) throw new Error(`Ctrl+滾輪調整後應存檔，實際 ${saved}`)
+
+    // 還原
+    await win.keyboard.press('Control+,')
+    await win.locator('.settings-modal label', { hasText: '左側面板文字大小' }).locator('input').fill('13')
+    await win.getByRole('button', { name: '完成', exact: true }).click()
+    await sleep(200)
+    if ((await sidePx()) !== 13) throw new Error('還原後應為 13px')
+  })
+
   await step('設定與淺色主題', async () => {
     await win.keyboard.press('Control+,')
     await win.waitForSelector('.settings-modal')
