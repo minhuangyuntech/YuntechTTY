@@ -71,6 +71,15 @@ const SUMMARY_SYSTEM = [
   '檔名、指令、錯誤訊息保持原文。只根據紀錄內容回答，不要臆測或捏造。'
 ].join('\n')
 
+const ASK_SYSTEM = [
+  '你是資深軟體工程師助理。使用者正在查看一段 AI 程式碼代理的工作階段紀錄（或終端機輸出），可能已看過摘要，現在要追問細節。',
+  '請用台灣繁體中文回答最後的【問題】，可參考提供的【工作階段紀錄】、【摘要】與【先前的問答】。',
+  '規則：',
+  '1. 只根據提供的內容回答；紀錄中找不到答案時，直接說明找不到，不要臆測或捏造。',
+  '2. 先給結論，再補充依據；檔名、指令、錯誤訊息保持原文。',
+  '3. 使用精簡的 Markdown；需要指令時放在程式碼區塊中。'
+].join('\n')
+
 const SUGGEST_SYSTEM = [
   '你是 Linux 與 Python 專家助理。使用者會用中文描述想完成的事，並附上遠端主機的環境資訊，請給出最合適、可直接使用的指令。',
   '只輸出一個 JSON 物件，不要加任何其他文字或程式碼框，格式如下：',
@@ -112,6 +121,7 @@ const ERROR_SYSTEM = [
 const SYSTEMS: Record<AiTask, string> = {
   translate: TRANSLATE_SYSTEM,
   summary: SUMMARY_SYSTEM,
+  ask: ASK_SYSTEM,
   suggest: SUGGEST_SYSTEM,
   explain: EXPLAIN_SYSTEM,
   doc: DOC_SYSTEM,
@@ -165,6 +175,15 @@ function localizedPrompt(task: AiTask, lang: Exclude<Lang, 'zh-TW'>): string {
         h('attention'),
         'Keep file names, commands and error messages in their original form. Answer only from the log; do not guess or invent anything.'
       ].join('\n')
+    case 'ask':
+      return [
+        'You are an assistant to a senior software engineer. The user is reviewing an AI coding agent session log (or terminal output), may have read a summary of it, and now asks follow-up questions.',
+        `Answer the final question in ${L}. You may use the session log, the summary and the earlier questions and answers provided with it.`,
+        'Rules:',
+        '1. Answer only from the provided material. If the log does not contain the answer, say so plainly; do not guess or invent anything.',
+        '2. Give the conclusion first, then the supporting details. Keep file names, commands and error messages in their original form.',
+        '3. Use concise Markdown; put commands in code blocks.'
+      ].join('\n')
     case 'suggest':
       return [
         'You are an expert Linux and Python assistant. The user describes what they want to do and includes information about the remote host. Give the most suitable commands that can be used directly.',
@@ -214,6 +233,7 @@ export function systemPrompt(task: AiTask, lang: Lang = getLang()): string {
 export const MAX_INPUT_CHARS: Record<AiTask, number> = {
   translate: 24000,
   summary: 90000,
+  ask: 110000,
   suggest: 8000,
   explain: 20000,
   doc: 60000,
@@ -223,17 +243,18 @@ export const MAX_INPUT_CHARS: Record<AiTask, number> = {
 const MAX_OUTPUT_TOKENS: Record<AiTask, number> = {
   translate: 8192,
   summary: 3000,
+  ask: 3000,
   suggest: 3000,
   explain: 3000,
   doc: 3000,
   error: 3000
 }
 
-/** 超過長度時保留尾端（摘要、錯誤分析較重視最近的內容）或開頭（其他） */
+/** 超過長度時保留尾端（摘要、追問、錯誤分析較重視最近的內容，追問的問題也在最後）或開頭（其他） */
 export function clampInput(task: AiTask, text: string): string {
   const max = MAX_INPUT_CHARS[task]
   if (text.length <= max) return text
-  return task === 'summary' || task === 'error'
+  return task === 'summary' || task === 'ask' || task === 'error'
     ? tt('（前面內容過長已省略）\n…\n') + text.slice(text.length - max)
     : text.slice(0, max) + tt('\n…\n（後續內容過長已省略）')
 }

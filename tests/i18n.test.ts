@@ -50,6 +50,9 @@ describe('介面語言', () => {
     expect(ja).toContain('## ' + tIn('ja', '待辦與下一步'))
     expect(systemPrompt('translate', 'en')).toContain('into English')
     expect(systemPrompt('suggest', 'zh-CN')).toContain('Simplified Chinese')
+    // 追問：每種語言都有提示詞，並要求只根據提供的內容回答
+    expect(systemPrompt('ask', 'zh-TW')).toContain('【問題】')
+    for (const lang of ['zh-CN', 'ja', 'en'] as const) expect(systemPrompt('ask', lang)).toMatch(/follow-up[\s\S]*only from the provided material/)
   })
 
   it('指令風險說明跟著語言', () => {

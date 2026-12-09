@@ -17,7 +17,7 @@ import {
 } from '../store'
 import { ConnPicker } from './ConnPicker'
 import { useContextMenu } from './ContextMenu'
-import { t } from '@shared/i18n'
+import { getLang, t } from '@shared/i18n'
 
 export function AgentsPanel(): React.JSX.Element {
   const connId = useStore((s) => s.focusConnId)
@@ -242,7 +242,7 @@ export function AgentsPanel(): React.JSX.Element {
             {sessions.map((s) => (
               <div key={s.name} className="tmux-row">
                 <span className={`status-dot ${s.attached ? 'connected' : 'idle'}`} title={s.attached ? t('有終端機接著') : t('背景執行中')} />
-                <span className="tmux-name" title={t('建立於 {v}', { v: new Date(s.created).toLocaleString('zh-TW') })}>
+                <span className="tmux-name" title={t('建立於 {v}', { v: new Date(s.created).toLocaleString(getLang()) })}>
                   {s.name}
                 </span>
                 <span className="muted small">{t('{windows} 視窗', { windows: s.windows })}</span>

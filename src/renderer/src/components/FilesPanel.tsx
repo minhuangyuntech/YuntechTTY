@@ -37,7 +37,7 @@ import {
 } from '../store'
 import { ConnPicker } from './ConnPicker'
 import { useContextMenu, type MenuItem } from './ContextMenu'
-import { t as tt } from '@shared/i18n'
+import { getLang, t as tt } from '@shared/i18n'
 
 function isDirLike(e: FileEntry): boolean {
   return e.type === 'dir' || (e.type === 'link' && e.linkTarget === 'dir')
@@ -442,7 +442,7 @@ export function FilesPanel(): React.JSX.Element {
                 onClick={(ev) => clickRow(ev, e)}
                 onDoubleClick={() => openEntry(e)}
                 onContextMenu={(ev) => rowMenu(ev, e)}
-                title={`${formatMode(e.mode, e.type === 'link' ? 'link' : isDirLike(e) ? 'dir' : 'file')}  ${e.owner ?? ''}${e.group ? ':' + e.group : ''}\n${new Date(e.mtime).toLocaleString('zh-TW')}`}
+                title={`${formatMode(e.mode, e.type === 'link' ? 'link' : isDirLike(e) ? 'dir' : 'file')}  ${e.owner ?? ''}${e.group ? ':' + e.group : ''}\n${new Date(e.mtime).toLocaleString(getLang())}`}
                 onDragOver={(ev) => {
                   if (isDirLike(e) && ev.dataTransfer.types.includes('Files')) {
                     ev.preventDefault()

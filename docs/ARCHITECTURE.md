@@ -119,7 +119,9 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 - **提示詞**（`core/ai.ts`）：
   - 翻譯：要求台灣繁體中文用語，保留 Markdown、程式碼、路徑、指令與錯誤訊息原文，只輸出譯文。
   - 摘要：固定「目標／已完成／目前狀態／待辦與下一步／需要你注意或決定的事」五段，並要求不得捏造。
-  - 長內容會截斷：翻譯保留開頭，摘要保留最近的內容。
+  - 追問（task `ask`）：只根據提供的內容回答、找不到就說找不到，先給結論再補依據。
+  - 長內容會截斷：翻譯保留開頭，摘要與追問保留最近的內容。
+- **追問**（`AiPanel` 摘要分頁下方的輸入框）：每次送出都重新讀取紀錄（代理可能還在工作），組成「【工作階段紀錄】（最近 8 萬字元）＋【摘要】＋【先前的問答】（最近 6 則，每則回答最多 4000 字元）＋【問題】」一次送出，所有服務（含遠端 `claude -p`）都能用同一種格式。問答只存在該分頁的記憶體中。
 - **服務**：`anthropic`（Messages API）、`openrouter`、`openai`（OpenAI 相容 `/chat/completions`），以及 `remote-cli`（遠端 `claude -p`）。OpenRouter 走 OpenAI 相容的路徑，另外附上 `HTTP-Referer` 與 `X-OpenRouter-Title`（相容舊名 `X-Title`）識別標頭。
 - **API Key**：每個服務各存一把，放在 `secrets.json`，以 `safeStorage` 加密；無法加密時只留在記憶體。沒有設定時會讀取環境變數 `ANTHROPIC_API_KEY`／`OPENROUTER_API_KEY`／`OPENAI_API_KEY`。舊版以「OpenAI 相容 + openrouter.ai 網址」設定的使用者，啟動時會自動遷移到 `openrouter`，金鑰與模型一併搬過去。
 - **測試連線與模型清單**（`ai:testConnection`、`ai:listModels`）：
@@ -192,9 +194,9 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 
 ## 文字大小
 
-- 終端機（`termFontSize`）、編輯器（`editorFontSize`）、左側面板（`sideFontSize`，預設 13）的文字大小都在「設定 → 外觀」。
-- 左側面板以 CSS 變數 `--fs` 縮放：`styles.css` 中所有 `font-size` 都寫成 `calc(Npx * var(--fs, 1))`，`App.tsx` 的 `SidePanel` 在 `<aside class="side">` 上設定 `--fs = sideFontSize / 13`。變數只往下繼承，所以只有左側面板（含其中的右鍵選單）會改變，其他地方的 `--fs` 都是預設值 1。檔案列高度、大小與時間欄寬也跟著 `--fs` 縮放，避免文字被裁切。
-- 滑鼠在左側面板上按住 Ctrl 捲動滾輪（或觸控板縮放）時，每累積 50 單位的 `deltaY` 調整 1px，範圍由 `shared/agents.ts` 的 `SIDE_FONT`／`clampSideFont()` 限制在 10～24。
+- 終端機（`termFontSize`）、編輯器（`editorFontSize`）、左側面板（`sideFontSize`）、AI 助理（`aiFontSize`）的文字大小都在「設定 → 外觀」；後兩者預設 13。
+- 左側面板以 CSS 變數 `--fs` 縮放：`styles.css` 中所有 `font-size` 都寫成 `calc(Npx * var(--fs, 1))`，`App.tsx` 的 `SidePanel` 在 `<aside class="side">` 上設定 `--fs = sideFontSize / 13`。變數只往下繼承，所以只有左側面板（含其中的右鍵選單）會改變，其他地方的 `--fs` 都是預設值 1。檔案列高度、大小與時間欄寬也跟著 `--fs` 縮放，避免文字被裁切。AI 助理用同一個方法：`TerminalView` 在 `.ai-dock` 上設定 `--fs = aiFontSize / 13`，面板寬度也跟著放大（上限為視窗寬度的 55%）。
+- 滑鼠在左側面板或 AI 助理上按住 Ctrl 捲動滾輪（或觸控板縮放）時，每累積 50 單位的 `deltaY` 調整 1px（`renderer/src/fontScale.ts` 的 `useCtrlWheelFont`），範圍由 `shared/agents.ts` 的 `UI_FONT`／`clampUiFont()` 限制在 10～24。
 
 ## 安全性重點
 
@@ -255,7 +257,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
     - 找不到程式時的提示
     - 診斷全部通過
     - `X11Forwarding no` 的伺服器：終端機仍可開啟，診斷說明原因
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、在沒有 X11 的分頁執行 xclock 出現說明列並一鍵啟用 X11 開新分頁、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、在沒有 X11 的分頁執行 xclock 出現說明列並一鍵啟用 X11 開新分頁、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 追問兩個問題（檢查送出內容含紀錄、摘要與前一則問答）→ AI 助理文字大小（設定、Ctrl+滾輪、面板加寬）→ 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 介面語言切換 → 左側面板文字大小 → 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
 - `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd、假代理與加密金鑰，並安裝 xauth、x11-apps、x11-utils、Xvfb；CI 也使用它。
   - 2222：密碼／金鑰，允許 X11 轉送
   - 2223：僅 keyboard-interactive，不允許 X11 轉送

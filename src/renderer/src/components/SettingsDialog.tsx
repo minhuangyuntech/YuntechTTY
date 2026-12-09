@@ -5,7 +5,7 @@ import { api, dialogs, saveSettings, useStore } from '../store'
 import { AiSettingsSection } from './AiSettings'
 import { X11SettingsSection } from './X11Panel'
 import { getLang, LANGS, t, type LangSetting } from '@shared/i18n'
-import { clampSideFont, SIDE_FONT } from '@shared/agents'
+import { clampUiFont, UI_FONT } from '@shared/agents'
 
 export function SettingsDialog(): React.JSX.Element | null {
   const open = useStore((s) => s.settingsOpen)
@@ -59,13 +59,26 @@ export function SettingsDialog(): React.JSX.Element | null {
               {t('左側面板文字大小')}
               <input
                 type="number"
-                min={SIDE_FONT.min}
-                max={SIDE_FONT.max}
+                min={UI_FONT.min}
+                max={UI_FONT.max}
                 value={settings.sideFontSize}
-                onChange={(e) => s('sideFontSize', Number(e.target.value) || SIDE_FONT.base)}
-                onBlur={(e) => s('sideFontSize', clampSideFont(Number(e.target.value)))}
+                onChange={(e) => s('sideFontSize', Number(e.target.value) || UI_FONT.base)}
+                onBlur={(e) => s('sideFontSize', clampUiFont(Number(e.target.value)))}
               />
             </label>
+            <label className="grow">
+              {t('AI 助理文字大小')}
+              <input
+                type="number"
+                min={UI_FONT.min}
+                max={UI_FONT.max}
+                value={settings.aiFontSize}
+                onChange={(e) => s('aiFontSize', Number(e.target.value) || UI_FONT.base)}
+                onBlur={(e) => s('aiFontSize', clampUiFont(Number(e.target.value)))}
+              />
+            </label>
+          </div>
+          <div className="row2">
             <label className="grow">
               {t('終端機字體大小')}
               <input type="number" min={8} max={32} value={settings.termFontSize} onChange={(e) => s('termFontSize', Number(e.target.value) || 14)} />
@@ -75,7 +88,7 @@ export function SettingsDialog(): React.JSX.Element | null {
               <input type="number" min={8} max={32} value={settings.editorFontSize} onChange={(e) => s('editorFontSize', Number(e.target.value) || 14)} />
             </label>
           </div>
-          <div className="muted small">{t('左側面板也可以把滑鼠移到上面，按住 Ctrl 捲動滾輪調整。')}</div>
+          <div className="muted small">{t('左側面板與 AI 助理也可以把滑鼠移到上面，按住 Ctrl 捲動滾輪調整。')}</div>
 
           <h4>{t('終端機')}</h4>
           <label>

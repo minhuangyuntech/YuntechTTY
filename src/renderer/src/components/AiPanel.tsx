@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Copy, Eye, EyeOff, FileText, Languages, RefreshCw, Settings as Gear, Sparkles, Square, Trash2, X } from 'lucide-react'
+import { Copy, Eye, EyeOff, FileText, Languages, RefreshCw, Send, Settings as Gear, Sparkles, Square, Trash2, X } from 'lucide-react'
 import { mostlyChinese } from '@shared/text'
 import type { AiKeyStatus, TranscriptCursor, TranscriptMessage } from '@shared/types'
 import { runAi, type AiJob } from '../aiClient'
-import { api, toast, toastError, updateTerm, useStore, type TerminalTab } from '../store'
+import { api, toast, toastError, uid, updateTerm, useStore, type TerminalTab } from '../store'
 import { Markdown } from './Markdown'
-import { t as tt } from '@shared/i18n'
+import { getLang, t as tt } from '@shared/i18n'
 
 const TRANSCRIPT_AGENTS: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'pi' }
 type Source = 'claude' | 'codex' | 'pi' | 'screen'
@@ -20,6 +20,21 @@ interface Item {
   ts: number
   showOriginal?: boolean
 }
+
+/** 摘要下方的追問：一問一答 */
+interface Qa {
+  id: string
+  question: string
+  answer: string
+  status: 'running' | 'done' | 'error'
+  error?: string
+  ts: number
+}
+
+/** 追問時送出的內容上限：紀錄保留最近 8 萬字元、最近 6 則問答，每則回答最多 4000 字元 */
+const ASK_MATERIAL_CHARS = 80000
+const ASK_HISTORY = 6
+const ASK_ANSWER_CHARS = 4000
 
 function errText(e: unknown): string {
   return String((e as Error)?.message ?? e)
@@ -55,7 +70,7 @@ export function useAiStatus(): { label: string; ready: boolean; warn?: string } 
   }
 }
 
-/** 終端機右側的 AI 助理：自動翻譯代理回覆為繁體中文、產生工作階段摘要 */
+/** 終端機右側的 AI 助理：自動翻譯代理回覆為繁體中文、產生工作階段摘要並可追問 */
 export function AiPanel({
   tab,
   getScreenText,
@@ -77,6 +92,11 @@ export function AiPanel({
     text: '',
     status: 'idle'
   })
+  const [qa, setQa] = useState<Qa[]>([])
+  const [question, setQuestion] = useState('')
+  const askJob = useRef<AiJob | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(false)
   const cursorRef = useRef<TranscriptCursor | null>(null)
   const seenRef = useRef(new Set<string>())
   const queueRef = useRef<{ id: string; text: string }[]>([])
@@ -85,6 +105,8 @@ export function AiPanel({
   const summaryJob = useRef<AiJob | null>(null)
   const connected = conn?.status === 'connected'
   const transcriptSource = source !== 'screen'
+  /** 讀紀錄需要連線；畫面內容則離線也能用 */
+  const askable = connected || source === 'screen'
 
   const patch = (id: string, p: Partial<Item>): void => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)))
 
@@ -202,23 +224,24 @@ export function AiPanel({
   const formatTranscript = (msgs: TranscriptMessage[]): string =>
     msgs.map((m) => `${m.role === 'user' ? tt('【使用者】') : tt('【代理】')}\n${m.text}`).join('\n\n')
 
+  /** 摘要與追問的依據：代理的工作階段紀錄，讀不到時改用終端機畫面 */
+  const gatherMaterial = async (): Promise<{ input: string; basis: string }> => {
+    if (transcriptSource) {
+      const r = await readTranscript(null)
+      if (r.messages.length)
+        return {
+          input: formatTranscript(r.messages),
+          basis: tt('{v} 紀錄 {length} 則', { v: TRANSCRIPT_AGENTS[source], length: r.messages.length })
+        }
+    }
+    return { input: await screenText(1500), basis: tt('終端機畫面內容') }
+  }
+
   const summarize = async (): Promise<void> => {
     summaryJob.current?.cancel()
     setSummary({ text: '', status: 'running' })
     try {
-      let input = ''
-      let basis = ''
-      if (transcriptSource) {
-        const r = await readTranscript(null)
-        if (r.messages.length) {
-          input = formatTranscript(r.messages)
-          basis = tt('{v} 紀錄 {length} 則', { v: TRANSCRIPT_AGENTS[source], length: r.messages.length })
-        }
-      }
-      if (!input) {
-        input = await screenText(1500)
-        basis = tt('終端機畫面內容')
-      }
+      const { input, basis } = await gatherMaterial()
       const job = runAi('summary', input, tab.connId, (acc) => setSummary({ text: acc, status: 'running', basis }))
       summaryJob.current = job
       const out = await job.promise
@@ -231,12 +254,61 @@ export function AiPanel({
     }
   }
 
+  const patchQa = (id: string, p: Partial<Qa>): void => setQa((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)))
+  const asking = qa.some((x) => x.status === 'running')
+
+  /**
+   * 追問：每次重新讀取紀錄（代理可能還在工作），連同摘要、最近幾則問答與問題一起送出。
+   * retryId：重試失敗的那一則，沿用原本的位置
+   */
+  const askQuestion = async (text: string, retryId?: string): Promise<void> => {
+    const q = text.trim()
+    if (!q || askJob.current) return
+    const id = retryId ?? uid()
+    const history = qa.filter((x) => x.status === 'done' && x.answer && x.id !== id).slice(-ASK_HISTORY)
+    stickRef.current = true
+    if (retryId) patchQa(id, { status: 'running', answer: '', error: undefined })
+    else {
+      setQa((list) => [...list, { id, question: q, answer: '', status: 'running', ts: Date.now() }])
+      setQuestion('')
+    }
+    try {
+      const { input, basis } = await gatherMaterial()
+      const material = input.length > ASK_MATERIAL_CHARS ? tt('（前面內容過長已省略）\n…\n') + input.slice(-ASK_MATERIAL_CHARS) : input
+      const parts = [`${tt('【工作階段紀錄】')}（${basis}）\n${material}`]
+      if (summary.text) parts.push(`${tt('【摘要】')}\n${summary.text}`)
+      if (history.length)
+        parts.push(
+          `${tt('【先前的問答】')}\n` +
+            history.map((x) => `${tt('問：')}${x.question}\n${tt('答：')}${x.answer.slice(0, ASK_ANSWER_CHARS)}`).join('\n\n')
+        )
+      parts.push(`${tt('【問題】')}\n${q}`)
+      const job = runAi('ask', parts.join('\n\n'), tab.connId, (acc) => patchQa(id, { answer: acc }))
+      askJob.current = job
+      const out = await job.promise
+      patchQa(id, { status: 'done', answer: out })
+    } catch (e) {
+      const msg = errText(e)
+      patchQa(id, msg.includes(tt('已取消')) ? { status: 'done' } : { status: 'error', error: msg })
+    } finally {
+      askJob.current = null
+    }
+  }
+
+  // 新問題送出時捲到底；回答串流時，使用者停在底部附近才跟著捲動
+  useEffect(() => {
+    const el = listRef.current
+    if (!el) return
+    if (stickRef.current || el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight
+    stickRef.current = false
+  }, [qa])
+
   const copy = (t: string): void => {
     void api.clipboard.writeText(t)
     toast(tt('已複製'), 'success')
   }
 
-  const fmtTime = (ts: number): string => new Date(ts).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })
+  const fmtTime = (ts: number): string => new Date(ts).toLocaleTimeString(getLang(), { hour: '2-digit', minute: '2-digit' })
 
   return (
     <div className="ai-panel">
@@ -365,13 +437,22 @@ export function AiPanel({
               <button className="icon-btn" title={tt('複製摘要')} disabled={!summary.text} onClick={() => copy(summary.text)}>
                 <Copy size={13} />
               </button>
+              <button className="icon-btn" title={tt('清除追問')} disabled={!qa.length || asking} onClick={() => setQa([])}>
+                <Trash2 size={13} />
+              </button>
             </div>
             <div className="muted small">
               {transcriptSource ? tt('依據 {v} 的工作階段紀錄（最近約 40 萬字元），整理目標、進度與待辦。', { v: TRANSCRIPT_AGENTS[source] }) : tt('依據終端機畫面與捲動歷史整理重點。')}
             </div>
           </div>
-          <div className="ai-list">
-            {summary.status === 'idle' && <div className="ai-empty">{tt('按「產生 AI 摘要」，快速掌握代理做了什麼、目前卡在哪裡、接下來要做什麼。')}</div>}
+          <div className="ai-list" ref={listRef}>
+            {summary.status === 'idle' && qa.length === 0 && (
+              <div className="ai-empty">
+                {tt('按「產生 AI 摘要」，快速掌握代理做了什麼、目前卡在哪裡、接下來要做什麼。')}
+                <br />
+                {tt('也可以直接在下方輸入問題，詢問這個工作階段的細節。')}
+              </div>
+            )}
             {summary.status === 'error' && <div className="ai-error">{summary.error}</div>}
             {(summary.text || summary.status === 'running') && (
               <div className="ai-card summary">
@@ -379,6 +460,62 @@ export function AiPanel({
                 {summary.text ? <Markdown text={summary.text} /> : <div className="ai-wait">{tt('整理中…')}</div>}
               </div>
             )}
+            {qa.map((x) => (
+              <div key={x.id} className="ai-qa">
+                <div className="ai-q">{x.question}</div>
+                <div className={`ai-card ai-a ${x.status}`}>
+                  <div className="ai-card-head">
+                    <span>{tt('AI 回答')}</span>
+                    <span className="muted">{fmtTime(x.ts)}</span>
+                    {x.status === 'running' && <span className="chip ok">{tt('回答中…')}</span>}
+                    <span className="spacer" />
+                    <button className="icon-btn" title={tt('複製回答')} disabled={!x.answer} onClick={() => copy(x.answer)}>
+                      <Copy size={13} />
+                    </button>
+                  </div>
+                  {x.status === 'error' ? (
+                    <div className="ai-error">
+                      {x.error}
+                      <button className="link-btn" disabled={asking} onClick={() => void askQuestion(x.question, x.id)}>
+                        {tt('重試')}
+                      </button>
+                    </div>
+                  ) : x.answer ? (
+                    <Markdown text={x.answer} />
+                  ) : (
+                    <div className="ai-wait">{x.status === 'running' ? tt('思考中…') : tt('（已停止）')}</div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="ai-ask">
+            <div className="ai-ask-row">
+              <textarea
+                rows={2}
+                value={question}
+                placeholder={tt('追問這個工作階段，例如：測試為什麼失敗？')}
+                onChange={(e) => setQuestion(e.target.value)}
+                onKeyDown={(e) => {
+                  // 中文輸入法選字時的 Enter 不送出
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault()
+                    if (!asking && askable) void askQuestion(question)
+                  }
+                }}
+              />
+              {asking ? (
+                <button className="btn btn-sm btn-danger" onClick={() => askJob.current?.cancel()}>
+                  <Square size={12} /> {tt('停止')}
+                </button>
+              ) : (
+                <button className="btn btn-sm btn-primary" disabled={!question.trim() || !askable} onClick={() => void askQuestion(question)}>
+                  <Send size={12} /> {tt('送出')}
+                </button>
+              )}
+            </div>
+            <div className="hint">{tt('Enter 送出・Shift+Enter 換行')}</div>
           </div>
         </>
       )}

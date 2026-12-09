@@ -37,6 +37,7 @@ import {
 import { registerTerm, registerXterm, safePaste } from '../termRegistry'
 import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
+import { fsStyle, useCtrlWheelFont } from '../fontScale'
 import { Composer } from './Composer'
 import { X11NoticeBar } from './X11Panel'
 import { t as tt } from '@shared/i18n'
@@ -70,6 +71,9 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
   const [searchText, setSearchText] = useState('')
   const [ready, setReady] = useState(false)
   const [aiMounted, setAiMounted] = useState(!!tab.aiOpen)
+  const aiFont = useStore((s) => s.settings.aiFontSize)
+  const aiDockRef = useRef<HTMLDivElement>(null)
+  useCtrlWheelFont(aiDockRef, 'aiFontSize', aiMounted)
   useEffect(() => {
     if (tab.aiOpen) setAiMounted(true)
   }, [tab.aiOpen])
@@ -505,7 +509,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       <div className="term-main">
         <div className="term-host" ref={hostRef} onClick={() => termRef.current?.focus()} />
         {aiMounted && (
-          <div className="ai-dock" style={{ display: tab.aiOpen ? 'flex' : 'none' }}>
+          <div ref={aiDockRef} className="ai-dock" style={{ ...fsStyle(aiFont), display: tab.aiOpen ? 'flex' : 'none' }}>
             <AiPanel
               tab={tab}
               getSelection={() => termRef.current?.getSelection() ?? ''}

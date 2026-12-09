@@ -311,7 +311,8 @@ export type AiProvider = 'anthropic' | 'openrouter' | 'openai' | 'remote-cli'
 /** 需要 API Key 的服務 */
 export type AiKeyProvider = 'anthropic' | 'openrouter' | 'openai'
 /** translate／summary：AI 助理；suggest／explain／doc／error：指令助手 */
-export type AiTask = 'translate' | 'summary' | 'suggest' | 'explain' | 'doc' | 'error'
+/** ask：針對工作階段紀錄追問（內容含紀錄、摘要、先前的問答與問題） */
+export type AiTask = 'translate' | 'summary' | 'ask' | 'suggest' | 'explain' | 'doc' | 'error'
 
 export interface AiSettings {
   /** anthropic：Claude API；openrouter：OpenRouter；openai：OpenAI 相容 API（OpenAI、Gemini、Ollama…）；remote-cli：遠端 claude -p */
@@ -398,6 +399,8 @@ export interface Settings {
   theme: 'dark' | 'light'
   /** 左側面板（連線、檔案、AI 代理、工具、指令助手）的文字大小，px；13 為原始大小 */
   sideFontSize: number
+  /** 終端機右側 AI 助理的文字大小，px；13 為原始大小 */
+  aiFontSize: number
   termFontFamily: string
   termFontSize: number
   termScrollback: number

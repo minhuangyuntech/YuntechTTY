@@ -35,7 +35,15 @@ const aiServer = http.createServer((req, res) => {
     const body = JSON.parse(raw || '{}')
     const path = new URL(req.url, 'http://x').pathname
     const bearer = String(req.headers.authorization ?? '').replace(/^Bearer /, '')
-    aiCalls.push({ method: req.method, path, key: req.headers['x-api-key'] ?? bearer, model: body.model, title: req.headers['x-openrouter-title'] })
+    const userMsg = body.messages?.findLast?.((m) => m.role === 'user')?.content
+    aiCalls.push({
+      method: req.method,
+      path,
+      key: req.headers['x-api-key'] ?? bearer,
+      model: body.model,
+      title: req.headers['x-openrouter-title'],
+      content: typeof userMsg === 'string' ? userMsg : JSON.stringify(userMsg ?? '')
+    })
     const json = (code, d) => {
       res.writeHead(code, { 'content-type': 'application/json' })
       res.end(JSON.stringify(d))
@@ -80,7 +88,10 @@ const aiServer = http.createServer((req, res) => {
       })
     else if (sys.includes('一句話說明')) special = '## 一句話說明\n把 src 壓縮成 a.tar.gz，並排除 node_modules。\n## 相關範例\n```bash\ntar -tzvf a.tar.gz\n```'
     else if (sys.includes('說明文件')) special = '## 用途\n封存與壓縮檔案。\n## 常見範例\n```bash\ntar -czvf out.tar.gz dir/\n```'
-    else if (sys.includes('終端機最近的輸出')) special = '## 發生什麼事\n找不到指令。\n## 建議解決步驟\n```bash\nsudo apt install foo\n```'
+    else if (sys.includes('追問')) {
+      const q = (aiCalls.at(-1).content.split('【問題】').pop() ?? '').trim()
+      special = q.includes('怎麼修') ? '在 `src/auth.ts` 補上 `export`：\n```ts\nexport function login() {}\n```' : '根據紀錄，測試失敗是因為 `src/auth.ts` 少了匯出。'
+    } else if (sys.includes('終端機最近的輸出')) special = '## 發生什麼事\n找不到指令。\n## 建議解決步驟\n```bash\nsudo apt install foo\n```'
     const text = special ?? (isSummary
       ? '## 目標\n- 重構 `src/auth.ts`\n## 已完成\n- 新增單元測試\n## 目前狀態\n- 測試全數通過\n## 待辦與下一步\n- 更新文件\n## 需要你注意或決定的事\n- 無'
       : '代理已完成 `src/auth.ts` 的重構，42 項測試全部通過。')
@@ -405,6 +416,59 @@ try {
     const msgCalls = aiCalls.filter((c) => c.path === '/v1/messages')
     if (!msgCalls.length || !msgCalls.every((c) => c.key === 'sk-ant-e2e' && c.model === 'claude-haiku-5-5'))
       throw new Error('unexpected AI calls ' + JSON.stringify(msgCalls))
+  })
+
+  await step('AI：針對摘要追問（含先前的問答）', async () => {
+    const box = win.locator('.ai-panel:visible .ai-ask textarea')
+    await box.fill('測試為什麼失敗？')
+    await box.press('Enter')
+    await win.locator('.ai-panel:visible .ai-qa .ai-card.done', { hasText: '少了匯出' }).waitFor({ timeout: 20000 })
+    // 第二個問題：送出的內容要包含紀錄、摘要、前一則問答與新問題
+    await box.fill('要怎麼修？')
+    await win.locator('.ai-panel:visible .ai-ask .btn-primary').click()
+    await win.locator('.ai-panel:visible .ai-qa').nth(1).locator('.ai-card.done', { hasText: 'export' }).waitFor({ timeout: 20000 })
+    const last = aiCalls.filter((c) => c.path === '/v1/messages').at(-1)
+    for (const want of ['【工作階段紀錄】', '【摘要】', '## 待辦與下一步', '【先前的問答】', '問：測試為什麼失敗？', '少了匯出', '【問題】\n要怎麼修？'])
+      if (!last.content.includes(want)) throw new Error(`追問內容缺少「${want}」`)
+    if ((await box.inputValue()) !== '') throw new Error('送出後輸入框應清空')
+    await sleep(300)
+    await shot('21b-ai-followup')
+  })
+
+  await step('外觀：調整 AI 助理文字大小（設定與 Ctrl+滾輪）', async () => {
+    const qPx = () => win.locator('.ai-panel:visible .ai-q').first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+    const dockW = () => win.locator('.ai-dock:visible').evaluate((el) => el.getBoundingClientRect().width)
+    if ((await qPx()) !== 13) throw new Error('預設 AI 助理文字應為 13px')
+    const w0 = await dockW()
+    await win.keyboard.press('Control+,')
+    await win.waitForSelector('.settings-modal')
+    const input = win.locator('.settings-modal label', { hasText: 'AI 助理文字大小' }).locator('input')
+    await input.fill('17')
+    await input.blur()
+    await win.getByRole('button', { name: '完成', exact: true }).click()
+    await sleep(300)
+    if ((await qPx()) !== 17) throw new Error(`設定 17 後 AI 助理文字應為 17px，實際 ${await qPx()}`)
+    if (!((await dockW()) > w0 + 50)) throw new Error('文字放大後 AI 助理面板應加寬')
+    const sidePx = await win.locator('aside.side').evaluate((el) => parseFloat(getComputedStyle(el).fontSize)).catch(() => 13)
+    if (sidePx !== 13) throw new Error(`左側面板不應改變：${sidePx}`)
+    await shot('21c-ai-font-17')
+
+    // 滑鼠在 AI 助理上，按住 Ctrl 往上捲 1 格 → 大 1 號
+    const box = await win.locator('.ai-dock:visible').boundingBox()
+    await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await win.keyboard.down('Control')
+    await win.mouse.wheel(0, -100)
+    await win.keyboard.up('Control')
+    await sleep(300)
+    if ((await qPx()) !== 18) throw new Error(`Ctrl+滾輪後應為 18px，實際 ${await qPx()}`)
+    const saved = await win.evaluate(() => window.api.settings.get().then((s) => s.aiFontSize))
+    if (saved !== 18) throw new Error(`Ctrl+滾輪調整後應存檔，實際 ${saved}`)
+
+    await win.keyboard.press('Control+,')
+    await win.locator('.settings-modal label', { hasText: 'AI 助理文字大小' }).locator('input').fill('13')
+    await win.getByRole('button', { name: '完成', exact: true }).click()
+    await sleep(200)
+    if ((await qPx()) !== 13) throw new Error('還原後應為 13px')
   })
 
   await step('指令助手：用中文產生 Linux 指令並插入終端機', async () => {

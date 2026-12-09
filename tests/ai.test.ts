@@ -214,6 +214,10 @@ describe('AI providers', () => {
     expect(mostlyChinese('這是中文回覆，含 `npm install` 指令')).toBe(true)
     expect(mostlyChinese('I updated the auth module and ran tests.')).toBe(false)
     expect(clampInput('summary', 'a'.repeat(100_000)).length).toBeLessThan(91_000)
+    // 追問的問題在最後，過長時要保留尾端
+    const ask = clampInput('ask', 'x'.repeat(200_000) + '【問題】\n為什麼失敗？')
+    expect(ask.length).toBeLessThan(111_000)
+    expect(ask.endsWith('為什麼失敗？')).toBe(true)
   })
 })
 
