@@ -177,6 +177,81 @@ try {
     await shot('04-terminal')
   })
 
+  await step('終端機複製：Ctrl+C、工具列按鈕、tmux 滑鼠模式的拖曳選取', async () => {
+    const clip = () => app.evaluate(({ clipboard }) => clipboard.readText())
+    const setClip = (t) => app.evaluate(({ clipboard }, t) => clipboard.writeText(t), t)
+    const focusTerm = () => win.locator('.term-host:visible').click({ position: { x: 600, y: 500 } })
+    const dragSelect = async (needle, shift = false) => {
+      const p = await win.evaluate((n) => window.__yt.locate(n), needle)
+      if (!p) throw new Error('畫面上找不到 ' + needle)
+      if (shift) await win.keyboard.down('Shift')
+      await win.mouse.move(p.x, p.y)
+      await win.mouse.down()
+      await win.mouse.move((p.x + p.x2) / 2, p.y, { steps: 4 })
+      await win.mouse.move(p.x2, p.y, { steps: 4 })
+      await win.mouse.up()
+      if (shift) await win.keyboard.up('Shift')
+      await sleep(300)
+    }
+    const expectClip = async (want, what) => {
+      const t0 = Date.now()
+      let got = ''
+      while (Date.now() - t0 < 3000) {
+        got = (await clip()).trim()
+        if (got === want) return
+        await sleep(100)
+      }
+      throw new Error(`${what}：剪貼簿應為 ${JSON.stringify(want)}，實際 ${JSON.stringify(got)}`)
+    }
+
+    // 一般 shell：選取後 Ctrl+C、工具列按鈕
+    await focusTerm()
+    await win.keyboard.type('clear; echo COPYME-12345\n')
+    await waitTerm(/^COPYME-12345$/m)
+    await setClip('-')
+    await dragSelect('COPYME-12345')
+    await win.keyboard.press('Control+c')
+    await expectClip('COPYME-12345', '一般 shell 選取後按 Ctrl+C')
+    await setClip('-')
+    await dragSelect('COPYME-12345')
+    await win.locator('.term-toolbar button[title="複製選取內容"]:visible').click()
+    await expectClip('COPYME-12345', '一般 shell 選取後按工具列的複製')
+    // 沒有選取時，Ctrl+C 仍是中斷
+    await focusTerm()
+    await win.keyboard.type('sleep 30\n')
+    await sleep(500)
+    await win.keyboard.press('Control+c')
+    await waitTerm(/sleep 30\s*\n\^C/, 5000)
+
+    // tmux（mouse on）：拖曳由 tmux 選取，以 OSC 52 交回；之後的 Ctrl+C 視為複製、不中斷
+    await win.keyboard.type('tmux new-session -s yt-copy \\; set-option mouse on\n')
+    await waitTerm(/\[yt-copy\]/, 10000)
+    await win.keyboard.type('clear; echo TMUXCOPY-777\n')
+    await waitTerm(/^TMUXCOPY-777\s*$/m)
+    await setClip('-')
+    await dragSelect('TMUXCOPY-777')
+    await expectClip('TMUXCOPY-777', 'tmux 拖曳選取（OSC 52）')
+    await win.locator('.toast', { hasText: '已複製選取內容' }).waitFor({ timeout: 3000 })
+    await shot('04b-tmux-copy')
+    await setClip('-')
+    await win.keyboard.press('Control+c')
+    await expectClip('TMUXCOPY-777', 'tmux 拖曳後按 Ctrl+C')
+    await sleep(300)
+    if ((await termText()).includes('^C')) throw new Error('tmux 拖曳後的 Ctrl+C 不應送出中斷')
+    await setClip('-')
+    await win.locator('.term-toolbar button[title="複製選取內容"]:visible').click()
+    await expectClip('TMUXCOPY-777', 'tmux 拖曳後按工具列的複製')
+    // 按住 Shift 拖曳：由本程式選取
+    await setClip('-')
+    await dragSelect('TMUXCOPY-777', true)
+    await win.keyboard.press('Control+c')
+    await expectClip('TMUXCOPY-777', 'tmux 中按住 Shift 拖曳後按 Ctrl+C')
+    await focusTerm()
+    await win.keyboard.type('clear; tmux kill-session -t yt-copy\n')
+    await waitTerm(/\[exited\]/, 10000)
+    await win.keyboard.type('clear\n')
+  })
+
   await step('sudo 提示偵測並填入', async () => {
     await win.keyboard.type('sudo -k; sudo whoami\n')
     await win.waitForSelector('.prompt-bar', { timeout: 10000 })

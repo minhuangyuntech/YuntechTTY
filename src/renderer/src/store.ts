@@ -162,7 +162,8 @@ const get = useStore.getState
 
 export function toast(text: string, kind: Toast['kind'] = 'info'): void {
   const id = uid()
-  set((s) => ({ toasts: [...s.toasts.slice(-4), { id, kind, text }] }))
+  // 相同內容的提示只留最新一則（例如拖曳複製後又按 Ctrl+C）
+  set((s) => ({ toasts: [...s.toasts.filter((t) => t.text !== text || t.kind !== kind).slice(-4), { id, kind, text }] }))
   setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 8000 : 4000)
 }
 

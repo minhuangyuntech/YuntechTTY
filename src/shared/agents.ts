@@ -105,6 +105,7 @@ export const DEFAULT_SETTINGS: Settings = {
   termCursorStyle: 'block',
   termCursorBlink: true,
   copyOnSelect: false,
+  osc52Clipboard: true,
   rightClickPaste: true,
   shiftEnter: 'esc-cr',
   editorFontSize: 14,

@@ -13,7 +13,7 @@ vi.mock('electron', () => ({
 
 const { insideDir, safeLocalName, walkRemote } = await import('../src/main/core/transfer')
 const { redactSecrets, runAiTask, listModels } = await import('../src/main/core/ai')
-const { looksSensitive, sanitizePaste } = await import('../src/shared/text')
+const { looksSensitive, parseOsc52, sanitizePaste } = await import('../src/shared/text')
 const { parseSuggestions } = await import('../src/shared/cmd')
 const { isAppUrl } = await import('../src/main/ipc')
 
@@ -144,5 +144,24 @@ describe('IPC sender check', () => {
     expect(isAppUrl('file:///tmp/evil.html', undefined)).toBe(false)
     expect(isAppUrl('http://localhost:5173/', 'http://localhost:5173')).toBe(true)
     expect(isAppUrl('http://localhost:5174/', 'http://localhost:5173')).toBe(false)
+  })
+})
+
+describe('OSC 52 剪貼簿', () => {
+  const b64 = (t: string): string => Buffer.from(t, 'utf8').toString('base64')
+  it('解碼 tmux 送來的選取內容（含中文）', () => {
+    expect(parseOsc52('c;' + b64('hello 中文\nline2'))).toBe('hello 中文\nline2')
+    expect(parseOsc52(';' + b64('x'))).toBe('x')
+  })
+  it('不回應讀取要求，也忽略清除、格式錯誤與奇怪的目標', () => {
+    expect(parseOsc52('c;?')).toBeNull()
+    expect(parseOsc52('c;')).toBeNull()
+    expect(parseOsc52('c;not base64!')).toBeNull()
+    expect(parseOsc52('zz;' + b64('x'))).toBeNull()
+    expect(parseOsc52(b64('no-semicolon'))).toBeNull()
+  })
+  it('移除控制字元，並拒絕過大的內容', () => {
+    expect(parseOsc52('c;' + b64('a\u001b[201~b\u202ec'))).toBe('a[201~bc')
+    expect(parseOsc52('c;' + 'A'.repeat(2 * 1024 * 1024))).toBeNull()
   })
 })

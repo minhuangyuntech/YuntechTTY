@@ -10,7 +10,7 @@
 | --- | --- |
 | **連線** | 儲存連線設定（類似 PuTTY Saved Sessions），支援群組與顏色標籤，以及 `user@host:port` 快速連線、從 `~/.ssh/config` 一鍵匯入。驗證方式有密碼、私鑰（OpenSSH／PPK v2）、SSH Agent／Pageant、keyboard-interactive（2FA）。可設定跳板主機（ProxyJump）與保活。斷線時可一鍵重新連線 |
 | **安全** | 第一次連線會顯示主機金鑰指紋；金鑰變更時跳出紅色警告。已信任 OpenSSH `known_hosts` 的主機不會重複詢問。密碼一律以作業系統金鑰加密儲存（Windows DPAPI、macOS Keychain、Linux libsecret） |
-| **終端機** | 使用 xterm.js（VS Code 同款），開啟 WebGL 加速並正確處理中文全形寬度。同一條連線可開多個分頁。支援搜尋、字體縮放、選取即複製、右鍵貼上，Ctrl+C 在有選取時複製、Ctrl+V 貼上 |
+| **終端機** | 使用 xterm.js（VS Code 同款），開啟 WebGL 加速並正確處理中文全形寬度。同一條連線可開多個分頁。支援搜尋、字體縮放、選取即複製、右鍵貼上，Ctrl+C 在有選取時複製、Ctrl+V 貼上。在 tmux（AI 代理分頁）中拖曳選取會自動複製到本機剪貼簿 |
 | **檔案管理員** | 透過 SFTP 瀏覽遠端，支援拖放上傳（含整個資料夾）、下載（附進度）、新增、重新命名、刪除、權限與擁有者設定、複製路徑。可在任一資料夾開啟終端機或啟動 AI 代理 |
 | **編輯器** | 使用 Monaco（VS Code 編輯器核心），雙擊遠端檔案即可編輯，Ctrl+S 存回遠端，提供語法高亮。UTF-8 與 Big5 會自動判斷，存檔時保留原編碼。也可以開啟本機檔案 |
 | **AI 代理** | 自動偵測遠端的 `claude`、`codex`、`pi`、`gemini`，會一併讀取 nvm 與 `~/.local/bin` 等互動式 PATH。可一鍵安裝與登入，並可**在 tmux 中執行**，斷線後代理繼續工作，之後再接回 |
@@ -106,6 +106,7 @@ macOS 版有兩個 .dmg：Apple 晶片（M1 以後）選 `arm64`，Intel Mac 選
 | 快捷鍵 | 功能 |
 | --- | --- |
 | Ctrl+C（有選取時）／Ctrl+Shift+C | 複製 |
+| Shift+拖曳（macOS 為 Option+拖曳） | 在 tmux、vim 等會攔截滑鼠的程式中，改由本程式選取文字 |
 | Ctrl+V／Ctrl+Shift+V | 貼上（剪貼簿是圖片時，會上傳到遠端並貼上路徑） |
 | Shift+Enter | 送出 ESC+Enter（Claude Code 等代理的「換行」） |
 | Ctrl+Shift+F | 搜尋終端機內容 |
@@ -116,6 +117,8 @@ macOS 版有兩個 .dmg：Apple 晶片（M1 以後）選 `arm64`，Intel Mac 選
 | Ctrl+滑鼠滾輪（游標在左側面板或 AI 助理上） | 左側面板／AI 助理文字放大／縮小 |
 
 macOS 上請將 Ctrl 換成 ⌘（左側面板與 AI 助理的 Ctrl+滾輪除外，也可以用觸控板的雙指縮放）。左側面板、AI 助理、終端機、編輯器的文字大小都在「設定 → 外觀」調整。為了不影響終端機操作，Windows／Linux 版沒有原生選單列，因此 Ctrl+R、Alt 等按鍵都會直接送到遠端。
+
+> **在 tmux 中複製**：AI 代理分頁的 tmux 開了滑鼠模式，拖曳時是 tmux 在選取，放開滑鼠後 tmux 會透過 OSC 52 把文字交給本程式，自動放進剪貼簿並顯示「已複製選取內容」。拖曳後的下一次 Ctrl+C 會當成複製，不會中斷代理；要中斷時再按一次即可。若程式攔截滑鼠但不會交回文字，按「複製」會提示改用 Shift+拖曳。可在「設定 → 終端機」關閉 OSC 52。
 
 ### 檔案與編輯器
 - 從系統拖放檔案或資料夾到「檔案」面板即可上傳；拖到某個資料夾列上，會上傳到該資料夾裡。

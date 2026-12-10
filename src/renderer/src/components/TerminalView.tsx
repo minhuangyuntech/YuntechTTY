@@ -35,6 +35,7 @@ import {
   type TerminalTab
 } from '../store'
 import { registerTerm, registerXterm, safePaste } from '../termRegistry'
+import { parseOsc52 } from '@shared/text'
 import { XTERM_DARK, XTERM_LIGHT } from '../themes'
 import { AiPanel } from './AiPanel'
 import { fsStyle, useCtrlWheelFont } from '../fontScale'
@@ -53,6 +54,21 @@ const debugTerms = new Map<string, Terminal>()
     const lines: string[] = []
     for (let i = Math.max(0, b.length - 300); i < b.length; i++) lines.push(b.getLine(i)?.translateToString(true) ?? '')
     return lines.join('\n')
+  },
+  /** 測試用：目前分頁可見範圍中第一個 needle 的畫面座標（假設它前面沒有全形字） */
+  locate(needle: string): { x: number; y: number; x2: number } | null {
+    const term = debugTerms.get(useStore.getState().activeTabId ?? '')
+    const screen = term?.element?.querySelector('.xterm-screen')
+    if (!term || !screen) return null
+    const rect = screen.getBoundingClientRect()
+    const cw = rect.width / term.cols
+    const ch = rect.height / term.rows
+    const b = term.buffer.active
+    for (let r = 0; r < term.rows; r++) {
+      const c = (b.getLine(b.viewportY + r)?.translateToString(true) ?? '').indexOf(needle)
+      if (c >= 0) return { x: rect.left + (c + 0.2) * cw, y: rect.top + (r + 0.5) * ch, x2: rect.left + (c + needle.length + 0.3) * cw }
+    }
+    return null
   }
 }
 
@@ -105,6 +121,35 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
     return true
   }
 
+  /**
+   * tmux（mouse on）、全螢幕程式會攔截滑鼠，拖曳時不會產生本程式的選取，
+   * 而是由遠端程式選取後以 OSC 52 交回文字。這裡記下最近一次的拖曳與遠端複製，
+   * 讓之後的 Ctrl+C 與「複製」按鈕知道使用者想複製什麼。
+   */
+  const dragRef = useRef<{ at: number; copied: boolean } | null>(null)
+  const remoteCopyRef = useRef<{ text: string; at: number } | null>(null)
+
+  /** 沒有可複製內容時的說明：程式攔截滑鼠時，提示按住 Shift（macOS 為 Option）拖曳 */
+  const noSelectionHint = (): string =>
+    termRef.current && termRef.current.modes.mouseTrackingMode !== 'none'
+      ? tt('沒有選取的文字。這個程式會攔截滑鼠，請按住 {key} 再拖曳選取。', { key: isMac ? 'Option' : 'Shift' })
+      : tt('沒有選取的文字')
+
+  /** 工具列的「複製」：本程式的選取 → 最近兩分鐘內 tmux 等程式交回的選取 → 說明 */
+  const copyFromToolbar = (): void => {
+    if (copySelection()) {
+      toast(tt('已複製'), 'success')
+      return
+    }
+    const rc = remoteCopyRef.current
+    if (rc && Date.now() - rc.at < 120_000) {
+      void api.clipboard.writeText(rc.text)
+      toast(tt('已複製'), 'success')
+      return
+    }
+    toast(noSelectionHint(), 'info')
+  }
+
   // 建立 xterm（每個分頁一次）
   useEffect(() => {
     const term = new Terminal({
@@ -116,6 +161,8 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       theme: settings.theme === 'light' ? XTERM_LIGHT : XTERM_DARK,
       allowProposedApi: true,
       macOptionIsMeta: true,
+      // 程式攔截滑鼠時，macOS 按住 Option 拖曳仍可選取（其他平台是 Shift，xterm 內建）
+      macOptionClickForcesSelection: true,
       rightClickSelectsWord: false,
       drawBoldTextInBrightColors: false,
       minimumContrastRatio: 1,
@@ -160,6 +207,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (e.type !== 'keydown') return true
       const mod = isMac ? e.metaKey : e.ctrlKey
       const key = e.key.toLowerCase()
+      // 拖曳後按 Ctrl+C（macOS 為 ⌘C）：視為要複製，不送出中斷給遠端程式
+      const copyKey = isMac ? e.metaKey && !e.shiftKey && key === 'c' : e.ctrlKey && !e.shiftKey && !e.altKey && key === 'c'
+      if (copyKey && !term.hasSelection()) {
+        const d = dragRef.current
+        dragRef.current = null
+        if (d && Date.now() - d.at < 15_000) {
+          const rc = remoteCopyRef.current
+          if (d.copied && rc) {
+            void api.clipboard.writeText(rc.text)
+            toast(tt('已複製選取內容'), 'success')
+          } else toast(noSelectionHint(), 'info')
+          return false
+        }
+      } else if (!['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) dragRef.current = null
       // 複製／貼上
       if (mod && e.shiftKey && key === 'c') {
         copySelection()
@@ -226,6 +287,20 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       if (useStore.getState().settings.copyOnSelect && term.hasSelection()) copySelection()
     })
 
+    // OSC 52：遠端程式（tmux 滑鼠模式的拖曳選取、vim 等）寫入剪貼簿。讀取要求一律不回應
+    const oscSub = term.parser.registerOscHandler(52, (data) => {
+      if (!useStore.getState().settings.osc52Clipboard) return true
+      const text = parseOsc52(data)
+      if (!text) return true
+      void api.clipboard.writeText(text)
+      const d = dragRef.current
+      const fromDrag = !!d && Date.now() - d.at < 3000
+      if (fromDrag) d.copied = true
+      remoteCopyRef.current = { text, at: Date.now() }
+      toast(fromDrag ? tt('已複製選取內容') : tt('遠端程式已寫入剪貼簿'), 'success')
+      return true
+    })
+
     const unregister = registerTerm(tab.id, {
       data: (d) => {
         term.write(d, () => api.term.ack(tabRef.current.id, d.byteLength))
@@ -258,9 +333,30 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
       } else void paste()
     }
     el.addEventListener('contextmenu', onContext)
+    // 偵測在攔截滑鼠的程式中拖曳（本程式沒有產生選取）
+    let down: { x: number; y: number } | null = null
+    const onMouseDown = (e: MouseEvent): void => {
+      down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null
+      dragRef.current = null
+    }
+    const onMouseUp = (e: MouseEvent): void => {
+      if (!down || e.button !== 0) return
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4
+      down = null
+      if (moved && !term.hasSelection() && term.modes.mouseTrackingMode !== 'none') {
+        // OSC 52 可能比 mouseup 早到（同一批資料），保留已收到的結果
+        const rc = remoteCopyRef.current
+        dragRef.current = { at: Date.now(), copied: !!rc && Date.now() - rc.at < 300 }
+      }
+    }
+    el.addEventListener('mousedown', onMouseDown, true)
+    window.addEventListener('mouseup', onMouseUp, true)
     setReady(true)
 
     return () => {
+      el.removeEventListener('mousedown', onMouseDown, true)
+      window.removeEventListener('mouseup', onMouseUp, true)
+      oscSub.dispose()
       el.removeEventListener('contextmenu', onContext)
       el.removeEventListener('paste', onPaste, true)
       unregister()
@@ -438,7 +534,7 @@ export function TerminalView({ tab, active }: { tab: TerminalTab; active: boolea
         <button className="icon-btn" title={tt('搜尋（{v}+Shift+F）', { v: isMac ? '⌘' : 'Ctrl' })} onClick={() => setSearchOpen((v) => !v)}>
           <Search size={15} />
         </button>
-        <button className="icon-btn" title={tt('複製選取內容')} onClick={() => copySelection() && toast(tt('已複製'), 'success')}>
+        <button className="icon-btn" title={tt('複製選取內容')} onClick={copyFromToolbar}>
           <Copy size={15} />
         </button>
         <button className="icon-btn" title={tt('縮小字體')} onClick={() => setFontSize((f) => Math.max(8, f - 1))}>

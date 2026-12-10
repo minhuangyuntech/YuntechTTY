@@ -68,6 +68,9 @@
 - 終端機 ID 由介面產生，並先註冊處理器再開啟，避免遺失第一批輸出。
 - 流量控制：介面在 `xterm.write` 的回呼中 ack，主程序在未 ack 量降到 512KB 以下時才 resume，大量輸出（例如 `cat` 大檔）不會讓介面卡死。
 - 初始指令（`sudo -i`、啟動代理）會等 shell 輸出停頓 150ms（最多 2.5 秒）後才送出，畫面上看起來就像使用者自己輸入的。
+- **複製**：一般情況由 xterm 的選取處理（Ctrl+C 有選取時複製、工具列按鈕）。tmux 開滑鼠模式（代理分頁）或其他攔截滑鼠的程式中，拖曳不會產生 xterm 的選取：
+  - `term.parser.registerOscHandler(52)` 接收遠端以 OSC 52 寫入的剪貼簿內容（`shared/text.ts` 的 `parseOsc52()`：只接受寫入、不回應讀取要求，上限 1 MB，並移除控制字元），寫入本機剪貼簿並顯示提示；可在設定關閉（`osc52Clipboard`）。
+  - 在 `mouseTrackingMode` 不是 none 時偵測拖曳（mousedown／mouseup 位移超過 4px 且沒有 xterm 選取）。拖曳後 15 秒內、沒有按其他鍵時的第一次 Ctrl+C（macOS ⌘C）視為複製，不送出中斷；工具列的「複製」在沒有選取時改用最近兩分鐘內 OSC 52 交回的內容，都沒有時提示按住 Shift（macOS 為 Option，`macOptionClickForcesSelection`）拖曳。
 
 ## sudo 設計
 
@@ -232,7 +235,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
 
 - `tests/i18n.test.ts`：語言選擇（跟隨系統的對應規則）、`t()` 切換與參數代入、三種語言的翻譯齊全度、AI 提示詞的回覆語言、風險說明跟著語言。
 - `tests/cmd.test.ts`：指令風險規則（危險、需注意、安全各組範例）、AI JSON 解析（含程式碼框，以及規則把 AI 誤標為安全的危險指令提高等級）、文件查詢名稱驗證（拒絕 `ls; rm -rf /`、`$(reboot)`），以及速查表格式檢查。
-- `tests/security.test.ts`：惡意檔名與 SFTP 目錄清單的路徑穿越、貼上控制字元與 AI 建議指令清理、機密遮蔽、http 金鑰拒絕、sudo 歷史過濾、IPC 來源判斷。
+- `tests/security.test.ts`：惡意檔名與 SFTP 目錄清單的路徑穿越、貼上控制字元與 AI 建議指令清理、機密遮蔽、http 金鑰拒絕、sudo 歷史過濾、IPC 來源判斷、OSC 52 解析（中文、讀取要求、格式錯誤、控制字元、過大內容）。
 - `tests/x11.test.ts`：
   - DISPLAY 解析（含 Windows、XQuartz 路徑）與 Xauthority 比對
   - setup 封包替換：大小端、分段送達、尾端資料保留、錯誤 cookie 拒絕
@@ -257,7 +260,7 @@ tmux new-session -s 'yt-claude-proj' -c '/path/proj' \; set-option mouse on \; s
     - 找不到程式時的提示
     - 診斷全部通過
     - `X11Forwarding no` 的伺服器：終端機仍可開啟，診斷說明原因
-- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、在沒有 X11 的分頁執行 xclock 出現說明列並一鍵啟用 X11 開新分頁、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 追問兩個問題（檢查送出內容含紀錄、摘要與前一則問答）→ AI 助理文字大小（設定、Ctrl+滾輪、面板加寬）→ 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 介面語言切換 → 左側面板文字大小 → 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
+- `tests/e2e.mjs`：Playwright 驅動 Electron（可指定打包後的執行檔），走完建立連線 → 主機金鑰 → 終端機中文 → 複製（一般 shell 的 Ctrl+C 與工具列按鈕、無選取時 Ctrl+C 仍中斷；tmux 滑鼠模式拖曳經 OSC 52 複製、之後的 Ctrl+C 不中斷、Shift+拖曳）→ sudo 填入 → 編輯存檔 → sudo 存檔 → 代理偵測與啟動 → AI 輸入框 → root shell → sudo 執行 → 轉送 → X11（測試本機 X 伺服器、在沒有 X11 的分頁執行 xclock 出現說明列並一鍵啟用 X11 開新分頁、新分頁取得 DISPLAY、從工具面板啟動 xeyes、診斷、以 `import -window root` 擷取整個 X 畫面、停止）→ 斷線後重新連線並接回 tmux → 在設定中輸入錯誤與正確的 API Key 並測試連線、從下拉選單選模型、測試翻譯 → OpenRouter（免金鑰載入模型、篩選免費模型、測試連線顯示額度、翻譯並檢查識別標頭）→ 自動翻譯 Claude Code 新回覆 → AI 摘要 → 追問兩個問題（檢查送出內容含紀錄、摘要與前一則問答）→ AI 助理文字大小（設定、Ctrl+滾輪、面板加寬）→ 指令助手（產生指令並插入終端機、危險指令確認、解釋、遠端 man／--help 查詢與 AI 整理、Python pydoc、速查插入）→ 介面語言切換 → 左側面板文字大小 → 設定與淺色主題（AI 部分使用測試程式內建的假 Anthropic 與 OpenRouter API），每一步都會截圖。
 - `tests/setup-test-sshd.sh`：在 Ubuntu 建立測試帳號、兩個 sshd、假代理與加密金鑰，並安裝 xauth、x11-apps、x11-utils、Xvfb；CI 也使用它。
   - 2222：密碼／金鑰，允許 X11 轉送
   - 2223：僅 keyboard-interactive，不允許 X11 轉送

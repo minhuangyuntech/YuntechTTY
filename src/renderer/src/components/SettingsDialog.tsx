@@ -118,6 +118,10 @@ export function SettingsDialog(): React.JSX.Element | null {
           <label className="check">
             <input type="checkbox" checked={settings.rightClickPaste} onChange={(e) => s('rightClickPaste', e.target.checked)} /> {t('右鍵：有選取時複製、否則貼上')}
           </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.osc52Clipboard} onChange={(e) => s('osc52Clipboard', e.target.checked)} />{' '}
+            {t('允許遠端程式寫入剪貼簿（OSC 52；tmux 拖曳選取靠它複製）')}
+          </label>
           <label>
             {t('Shift+Enter 送出')}
             <select value={settings.shiftEnter} onChange={(e) => s('shiftEnter', e.target.value as Settings['shiftEnter'])}>

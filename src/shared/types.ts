@@ -407,6 +407,8 @@ export interface Settings {
   termCursorStyle: 'block' | 'bar' | 'underline'
   termCursorBlink: boolean
   copyOnSelect: boolean
+  /** 允許遠端程式以 OSC 52 寫入本機剪貼簿（tmux 滑鼠模式拖曳選取就是用它複製） */
+  osc52Clipboard: boolean
   rightClickPaste: boolean
   /** Shift+Enter 送出的序列，方便在 AI 代理中換行 */
   shiftEnter: 'esc-cr' | 'lf' | 'cr'
